@@ -100,7 +100,7 @@ pub fn run() -> Result<()> {
     );
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([900., 864.])
+            .with_inner_size([900., 936.])
             .with_resizable(false)
             .with_maximize_button(false)
             .with_icon(egui::IconData {
@@ -306,6 +306,17 @@ fn section(ui: &mut Ui, title: &str, body: impl FnOnce(&mut Ui)) -> egui::Rect {
         .rect
 }
 
+fn section_row(ui: &mut Ui, draw: impl FnOnce(&mut [Ui]) -> [egui::Rect; 2]) {
+    let backgrounds: [_; 2] = std::array::from_fn(|_| ui.painter().add(egui::Shape::Noop));
+    let mut cards = ui.columns(2, draw);
+    let bottom = cards[0].bottom().max(cards[1].bottom());
+    for (card, background) in cards.iter_mut().zip(backgrounds) {
+        card.max.y = bottom;
+        ui.painter()
+            .set(background, egui::Shape::rect_filled(*card, 8., PANEL));
+    }
+}
+
 fn caption(ui: &mut Ui, text: impl Into<String>) {
     ui.label(RichText::new(text.into()).size(12.).color(MUTED));
 }
@@ -404,6 +415,7 @@ impl eframe::App for Window {
                             .max_width(216.)
                             .alt_text("Price Oxide"),
                     );
+                    caption(ui, concat!("v", env!("CARGO_PKG_VERSION")));
                 });
                 ui.add_space(4.);
                 ui.horizontal(|ui| {
@@ -508,7 +520,7 @@ impl eframe::App for Window {
                             Tab::Settings => self.settings(ui, height, live.as_ref()),
                             Tab::Rumours => self.rumours(ui, height),
                             Tab::Info => {
-                                Self::info(ui, height);
+                                Self::info(ui);
                                 false
                             }
                             Tab::Runes | Tab::Logs => unreachable!(),
@@ -651,11 +663,7 @@ impl Window {
         let mut changed = self.price_settings(ui, live);
         let spare = (bottom - ui.next_widget_position().y - 184.).max(0.);
         let s = &mut self.settings;
-        let backgrounds = [
-            ui.painter().add(egui::Shape::Noop),
-            ui.painter().add(egui::Shape::Noop),
-        ];
-        let mut cards = ui.columns(2, |cols| {
+        section_row(ui, |cols| {
             let scanning = section(&mut cols[0], "Scanning", |ui| {
                 ui.spacing_mut().item_spacing.y += spare / 5.;
                 ui.add_space(spare / 5.);
@@ -675,12 +683,6 @@ impl Window {
             });
             [scanning, hotkeys]
         });
-        let bottom = cards[0].bottom().max(cards[1].bottom());
-        for (card, background) in cards.iter_mut().zip(backgrounds) {
-            card.max.y = bottom;
-            ui.painter()
-                .set(background, egui::Shape::rect_filled(*card, 8., PANEL));
-        }
         caption(
             ui,
             "Closing this window leaves the overlay in the notification area.",
@@ -927,41 +929,46 @@ impl Window {
             )
     }
 
-    fn info(ui: &mut Ui, height: f32) {
-        let top = ui.next_widget_position().y;
+    fn info(ui: &mut Ui) {
         page_title(ui, "Info", "Check game support and how to use the overlay.");
-        let available = height - (ui.next_widget_position().y - top);
-        let card_height = ((available - ui.spacing().item_spacing.y) / 2. - 58.).max(0.);
-        ui.columns(2, |cols| {
-            section(&mut cols[0], "Game support", |ui| {
-                ui.set_min_height(card_height);
+        section_row(ui, |cols| {
+            let support = section(&mut cols[0], "Game support", |ui| {
                 ui.label("Path of Exile 2: Supported");
                 ui.label("Path of Exile 1: Not supported");
-                ui.separator();
                 ui.label("Use windowed or borderless mode.");
-                caption(ui, "Expedition, Island Rumours, and tooltip pricing require Windows English (United States) text recognition.");
+                caption(
+                    ui,
+                    "Expedition, Island Rumours, and tooltip pricing require Windows English (United States) text recognition.",
+                );
             });
-            section(&mut cols[1], "Overlay hotkeys", |ui| {
-                ui.set_min_height(card_height);
+            let hotkeys = section(&mut cols[1], "Overlay hotkeys", |ui| {
                 overlay_hotkeys(ui);
                 caption(ui, "Use hotkeys while the game has focus.");
             });
+            [support, hotkeys]
         });
-        ui.columns(2, |cols| {
-            section(&mut cols[0], "Show prices in the game", |ui| {
-                ui.set_min_height(card_height);
-                ui.label("1. Open Ritual Favours, a special stash tab, or an Expedition reward list.");
-                ui.label("2. Press Alt+F to show prices. For Ritual, move the pointer out of the grid.");
+        section_row(ui, |cols| {
+            let scanning = section(&mut cols[0], "Show prices in the game", |ui| {
+                ui.label(
+                    "1. Open Ritual Favours, a special stash tab, or an Expedition reward list.",
+                );
+                ui.label("2. Press Alt+F. For Ritual, move the pointer out of the grid.");
                 ui.label("3. Press Alt+F again to hide prices.");
-                caption(ui, "Turn on Scan automatically in Settings to skip the hotkey.");
+                caption(
+                    ui,
+                    "Turn on Scan automatically in Settings to skip the hotkey.",
+                );
             });
-            section(&mut cols[1], "Read the price labels", |ui| {
-                ui.set_min_height(card_height);
+            let prices = section(&mut cols[1], "Read the price labels", |ui| {
                 ui.label("Ritual and stash prices are for one item. Expedition prices include the quantity.");
                 ui.label("<  Below the cutoff in Ritual or stash.");
                 ui.label("?  Recognized item with no price.");
-                caption(ui, "Expedition hides prices below the cutoff. Green marks the highest visible Ritual or Expedition price.");
+                caption(
+                    ui,
+                    "Expedition hides prices below the cutoff. Green marks the highest visible Ritual or Expedition price.",
+                );
             });
+            [scanning, prices]
         });
     }
 
