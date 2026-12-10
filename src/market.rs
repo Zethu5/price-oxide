@@ -150,7 +150,7 @@ fn reuses_complete_prices_only_for_the_same_target_before_expiry() {
 fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(12)))
-        .user_agent(concat!("poe2-price-oxide/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("price-oxide/", env!("CARGO_PKG_VERSION")))
         .build()
         .into()
 }
