@@ -1,0 +1,8 @@
+/target/
+/.idea/
+/.codegraph/
+/poe2pricer/
+/.scratch/
+/.design-playbook/preferences.local.yaml
+/NUL
+__pycache__/
