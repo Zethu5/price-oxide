@@ -4,7 +4,7 @@ Price Oxide is a Windows price overlay and desktop reference for Path of Exile 2
 
 ## Download the Windows build
 
-1. Open [Windows build](../../actions/workflows/windows-build.yml). Select a successful `main` run and download `price-oxide-windows-x64` from **Artifacts**.
+1. Open [Releases](../../releases/latest). Download the `price-oxide-windows-x64.zip` asset, not the source archive.
 2. Extract the ZIP. Keep `assets` next to `price-oxide.exe`.
 3. Open PowerShell in the extracted folder. Run this command and confirm that it returns `True`:
 
@@ -12,7 +12,9 @@ Price Oxide is a Windows price overlay and desktop reference for Path of Exile 2
    (Get-FileHash .\price-oxide.exe -Algorithm SHA256).Hash -eq ((Get-Content .\price-oxide.exe.sha256) -split ' ')[0]
    ```
 
-   The run summary also shows the expected SHA-256 for `price-oxide.exe`, not the ZIP.
+The release also lists `price-oxide.exe.sha256` separately. This is the SHA-256 of the EXE, not the ZIP.
+
+For development builds, open [Windows build](../../actions/workflows/windows-build.yml). Download `price-oxide-windows-x64` from a successful `main` run.
 
 ## Run the overlay
 
