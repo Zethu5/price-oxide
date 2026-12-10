@@ -54,7 +54,7 @@ pub fn price(query: &Value, prices: &Prices) -> Result<Quote> {
         .timeout_global(Some(Duration::from_secs(12)))
         .http_status_as_error(false)
         .max_redirects(0)
-        .user_agent(concat!("poe2-price-oxide/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("price-oxide/", env!("CARGO_PKG_VERSION")))
         .build()
         .into();
     let league = utf8_percent_encode(&prices.league, NON_ALPHANUMERIC);

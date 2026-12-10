@@ -46,7 +46,7 @@ impl Ratings {
         log::info!("Loading community Island Rumour ratings.");
         let agent: ureq::Agent = ureq::Agent::config_builder()
             .timeout_global(Some(Duration::from_secs(12)))
-            .user_agent(concat!("poe2-price-oxide/", env!("CARGO_PKG_VERSION")))
+            .user_agent(concat!("price-oxide/", env!("CARGO_PKG_VERSION")))
             .build()
             .into();
         let page = agent
