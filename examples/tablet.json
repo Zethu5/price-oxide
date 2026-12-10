@@ -1,0 +1,10 @@
+{
+  "kind": "Breach Tablet",
+  "usesMin": 7,
+  "groups": [
+    {
+      "kind": "and",
+      "rules": [{ "text": "#% increased Experience gain in Map", "min": 12 }]
+    }
+  ]
+}

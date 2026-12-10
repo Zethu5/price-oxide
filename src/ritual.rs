@@ -1,0 +1,452 @@
+use crate::{Result, anchor::Anchor};
+use image::{RgbImage, RgbaImage, imageops};
+use serde::Deserialize;
+use std::{collections::BTreeMap, fs, path::Path};
+
+const CELL: f32 = 70.18;
+const COLUMNS: u32 = 12;
+const ROWS: u32 = 10;
+const W: usize = 16;
+const H: usize = 24;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Rect {
+    pub x: u32,
+    pub y: u32,
+    pub w: u32,
+    pub h: u32,
+}
+
+impl Rect {
+    fn overlaps(self, other: Self) -> bool {
+        self.x < other.x + other.w
+            && other.x < self.x + self.w
+            && self.y < other.y + other.h
+            && other.y < self.y + self.h
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Grid(u32, u32);
+
+impl Grid {
+    fn slot(self, x: u32, y: u32, w: u32, h: u32) -> Rect {
+        let at = |n| (CELL * n as f32).round() as u32;
+        Rect {
+            x: self.0 + at(x),
+            y: self.1 + at(y),
+            w: at(x + w) - at(x),
+            h: at(y + h) - at(y),
+        }
+    }
+
+    pub fn bounds(self) -> Rect {
+        self.slot(0, 0, COLUMNS, ROWS)
+    }
+}
+
+#[derive(Deserialize)]
+struct Catalog {
+    items: Vec<Item>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Item {
+    id: String,
+    name_en: String,
+    kind: String,
+    image: String,
+    width: u32,
+    height: u32,
+}
+
+pub struct Match<'a> {
+    pub name: &'a str,
+    pub rect: Rect,
+    score: f32,
+}
+
+pub struct Reader {
+    anchor: Anchor,
+    items: Vec<Item>,
+    refs: BTreeMap<(u32, u32), Vec<Reference>>,
+    shared_slot: Vec<Reference>,
+}
+
+impl Reader {
+    pub fn load(assets: &Path) -> Result<Self> {
+        let catalog = assets.join("catalog");
+        let items =
+            serde_json::from_slice::<Catalog>(&fs::read(catalog.join("catalog.json"))?)?.items;
+        let anchor = Anchor::load(&assets.join("ui/favours-tribute-bar.png"))?;
+
+        let mut refs = BTreeMap::<_, Vec<_>>::new();
+        let mut shared_slot = Vec::new();
+        for (id, item) in items.iter().enumerate() {
+            let (w, h) = (item.width, item.height);
+            let ritual_size = (1..=2).contains(&w) && (1..=4).contains(&h);
+            let shared = matches!(
+                item.name_en.as_str(),
+                "Head of the King" | "Petition Splinter"
+            );
+            if !ritual_size && !shared {
+                continue;
+            }
+            let art = image::open(catalog.join(&item.image))?.into_rgba8();
+            if shared && let Some(reference) = Reference::new(id, &art, 2, 1, 1., (0., 0.)) {
+                shared_slot.push(reference);
+            }
+            if !ritual_size {
+                continue;
+            }
+            let variants: &[(f32, f32, f32)] = if item.id.starts_with("Omen_") {
+                &[
+                    (1., 0., 0.),
+                    (0.96, -0.025, 0.),
+                    (0.96, -0.025, -0.025),
+                    (0.78, 0., 0.),
+                ]
+            } else if item.kind == "currency" && w == 1 && h == 1 {
+                &[(1., 0., 0.), (0.78, 0., 0.)]
+            } else {
+                &[(1., 0., 0.)]
+            };
+            for &(scale, dx, dy) in variants {
+                if let Some(reference) = Reference::new(id, &art, w, h, scale, (dx, dy)) {
+                    refs.entry((w, h)).or_default().push(reference);
+                }
+            }
+        }
+        if refs.is_empty() {
+            return Err("No Ritual item references".into());
+        }
+        Ok(Self {
+            anchor,
+            items,
+            refs,
+            shared_slot,
+        })
+    }
+
+    // Use the tribute bar artwork rather than text so both game languages can match it.
+    pub fn locate(&self, frame: &RgbImage) -> Option<Grid> {
+        let mut best = (0.70, None);
+        for (top, dx, dy) in [(356, 30, 705), (411, 31, 706)] {
+            let edge = Grid(0, 0).bounds().w;
+            let Some(right) = frame.width().checked_sub(edge) else {
+                continue;
+            };
+            if let Some((x, y, score)) = self.anchor.find(
+                frame,
+                dx..=right + dx,
+                top + dy - 16..=top + dy + 16,
+                best.0,
+            ) {
+                best = (score, Some(Grid(x - dx, y - dy)));
+            }
+        }
+        best.1
+    }
+
+    pub fn scan(&self, frame: &RgbImage, grid: Grid) -> Vec<Match<'_>> {
+        let occupied: [[bool; COLUMNS as usize]; ROWS as usize] = std::array::from_fn(|y| {
+            std::array::from_fn(|x| occupied(frame, grid.slot(x as u32, y as u32, 1, 1)))
+        });
+        let mut proposals = Vec::new();
+        for y in 0..ROWS {
+            for x in 0..COLUMNS {
+                for (&(w, h), refs) in &self.refs {
+                    if x + w > COLUMNS
+                        || y + h > ROWS
+                        || !(y..y + h).all(|r| (x..x + w).all(|c| occupied[r as usize][c as usize]))
+                    {
+                        continue;
+                    }
+                    let rect = grid.slot(x, y, w, h);
+                    let thresholds = if w * h == 1 {
+                        (0.50, 0.04)
+                    } else {
+                        (0.75, 0.10)
+                    };
+                    if let Some(item) = self.match_art(frame, rect, refs, &[], thresholds) {
+                        proposals.push(item);
+                    }
+                }
+            }
+        }
+        // shortcut: Greedy selection can miss overlapping matches. Port the partitioner if fixtures show this problem.
+        proposals.sort_by(|a, b| b.score.total_cmp(&a.score));
+        let mut found: Vec<Match<'_>> = Vec::new();
+        for item in proposals {
+            if found.iter().all(|other| !item.rect.overlaps(other.rect)) {
+                found.push(item);
+            }
+        }
+        found
+    }
+
+    pub fn stash_item(
+        &self,
+        frame: &RgbImage,
+        rect: Rect,
+        alternatives: &[String],
+    ) -> Option<&str> {
+        let size = (
+            (rect.w as f32 / CELL).round() as u32,
+            (rect.h as f32 / CELL).round() as u32,
+        );
+        let refs = if size == (2, 1) && !alternatives.is_empty() {
+            &self.shared_slot
+        } else {
+            self.refs.get(&size)?
+        };
+        self.match_art(frame, rect, refs, alternatives, (0.68, 0.07))
+            .map(|item| item.name)
+    }
+
+    fn match_art(
+        &self,
+        frame: &RgbImage,
+        rect: Rect,
+        refs: &[Reference],
+        alternatives: &[String],
+        (min, lead): (f32, f32),
+    ) -> Option<Match<'_>> {
+        let crop = imageops::crop_imm(frame, rect.x, rect.y, rect.w, rect.h).to_image();
+        let seen = describe(&imageops::resize(
+            &crop,
+            W as u32,
+            H as u32,
+            imageops::FilterType::Triangle,
+        ));
+        let mut best = (0., usize::MAX);
+        let mut next = best;
+        for reference in refs {
+            if !alternatives.is_empty() && !alternatives.contains(&self.items[reference.id].name_en)
+            {
+                continue;
+            }
+            let scored = (reference.score(&seen), reference.id);
+            if scored.0 > best.0 {
+                if best.1 != scored.1 {
+                    next = best;
+                }
+                best = scored;
+            } else if scored.1 != best.1 && scored.0 > next.0 {
+                next = scored;
+            }
+        }
+        (best.0 >= min && best.0 - next.0 >= lead).then(|| Match {
+            name: &self.items[best.1].name_en,
+            rect,
+            score: best.0,
+        })
+    }
+}
+
+pub(crate) fn item_ground([red, green, blue]: [u8; 3]) -> bool {
+    let [red, green, blue] = [red, green, blue].map(f32::from);
+    blue > 1.3 * red + 4. && blue > 1.15 * green + 3.
+        || red > 1.3 * green.max(blue) + 4.
+        || green > 1.3 * red.max(blue) + 4.
+}
+
+fn occupied(frame: &RgbImage, r: Rect) -> bool {
+    let (mut ground, mut bright, mut count) = (0, 0, 0);
+    for y in (r.y + 6..r.y + r.h - 8).step_by(2) {
+        for x in (r.x + 6..r.x + r.w - 8).step_by(2) {
+            let pixel = frame[(x, y)].0;
+            ground += item_ground(pixel) as u32;
+            bright += (*pixel.iter().max().unwrap() > 65) as u32;
+            count += 1;
+        }
+    }
+    ground * 100 > count * 14 || bright * 100 > count * 8
+}
+
+#[derive(Clone, Copy, Default)]
+struct Pixel {
+    gray: f32,
+    edge: f32,
+    color: [f32; 3],
+}
+
+fn describe(img: &RgbImage) -> [Pixel; W * H] {
+    let mut pixels = [Pixel::default(); W * H];
+    for (p, rgb) in pixels.iter_mut().zip(img.pixels()) {
+        let [r, g, b] = rgb.0.map(f32::from);
+        p.gray = 0.299 * r + 0.587 * g + 0.114 * b;
+        let sum = r + g + b;
+        if sum >= 100. {
+            p.color = [r / sum, g / sum, b / sum];
+        }
+    }
+    for y in 1..H - 1 {
+        for x in 1..W - 1 {
+            let g = |dx: isize, dy: isize| {
+                pixels[y.wrapping_add_signed(dy) * W + x.wrapping_add_signed(dx)].gray
+            };
+            let dx = g(1, -1) + 2. * g(1, 0) + g(1, 1) - g(-1, -1) - 2. * g(-1, 0) - g(-1, 1);
+            let dy = g(-1, 1) + 2. * g(0, 1) + g(1, 1) - g(-1, -1) - 2. * g(0, -1) - g(1, -1);
+            pixels[y * W + x].edge = dx.abs() + dy.abs();
+        }
+    }
+    pixels
+}
+
+struct Reference {
+    id: usize,
+    samples: Vec<(usize, Pixel)>,
+    norm: [f32; 2],
+}
+
+impl Reference {
+    fn new(
+        id: usize,
+        art: &RgbaImage,
+        w: u32,
+        h: u32,
+        scale: f32,
+        shift: (f32, f32),
+    ) -> Option<Self> {
+        let (aw, ah) = art.dimensions();
+        let slot = w as f32 / h as f32;
+        let aspect = aw as f32 / ah as f32;
+        let (cw, ch) = if aspect < slot * 0.9 {
+            ((ah as f32 * slot).round() as u32, ah)
+        } else if aspect > slot * 1.1 {
+            (aw, (aw as f32 / slot).round() as u32)
+        } else {
+            (aw, ah)
+        };
+        let mut canvas = RgbaImage::new(cw, ch);
+        let art = imageops::resize(
+            art,
+            (aw as f32 * scale).round().max(1.) as u32,
+            (ah as f32 * scale).round().max(1.) as u32,
+            imageops::FilterType::Triangle,
+        );
+        let x = ((cw - art.width()) as f32 / 2. + shift.0 * cw as f32).round() as i64;
+        let y = ((ch - art.height()) as f32 / 2. + shift.1 * ch as f32).round() as i64;
+        imageops::overlay(&mut canvas, &art, x, y);
+        let rgba = imageops::resize(&canvas, W as u32, H as u32, imageops::FilterType::Triangle);
+        let rgb = RgbImage::from_fn(W as u32, H as u32, |x, y| {
+            let [r, g, b, a] = rgba[(x, y)].0;
+            image::Rgb([r, g, b].map(|c| (u16::from(c) * u16::from(a) / 255) as u8))
+        });
+        let pixels = describe(&rgb);
+        let mut samples = Vec::new();
+        for y in 1..H - 1 {
+            for x in 1..W - 1 {
+                if w * h == 1 && ((x < 5 && y < 8) || (x > 10 && y > 15)) {
+                    continue;
+                }
+                if rgba[(x as u32, y as u32)][3] > 80 {
+                    samples.push((y * W + x, pixels[y * W + x]));
+                }
+            }
+        }
+        if samples.len() < 12 {
+            return None;
+        }
+        let n = samples.len() as f32;
+        let gray = samples.iter().map(|p| p.1.gray).sum::<f32>() / n;
+        let edge = samples.iter().map(|p| p.1.edge).sum::<f32>() / n;
+        let mut norm = [0., 0.];
+        for (_, p) in &mut samples {
+            p.gray -= gray;
+            p.edge -= edge;
+            norm[0] += p.gray * p.gray;
+            norm[1] += p.edge * p.edge;
+        }
+        Some(Self { id, samples, norm })
+    }
+
+    fn score(&self, seen: &[Pixel; W * H]) -> f32 {
+        let (mut sum, mut sq, mut dot) = ([0.; 2], [0.; 2], [0.; 2]);
+        let (mut distance, mut saturation, mut colors) = (0., 0., 0.);
+        for &(i, b) in &self.samples {
+            let a = seen[i];
+            sum[0] += a.gray;
+            sum[1] += a.edge;
+            sq[0] += a.gray * a.gray;
+            sq[1] += a.edge * a.edge;
+            dot[0] += a.gray * b.gray;
+            dot[1] += a.edge * b.edge;
+            if a.color[0] > 0. && b.color[0] > 0. {
+                let [r, g, blue] = a.color;
+                saturation += r.max(g).max(blue) - r.min(g).min(blue);
+                distance +=
+                    (r - b.color[0]).abs() + (g - b.color[1]).abs() + (blue - b.color[2]).abs();
+                colors += 1.;
+            }
+        }
+        let n = self.samples.len() as f32;
+        let corr = |i: usize| {
+            dot[i]
+                / (self.norm[i] * (sq[i] - sum[i] * sum[i] / n))
+                    .max(1.)
+                    .sqrt()
+        };
+        let penalty = if colors > 6. && saturation / colors > 0.10 {
+            0.45 * distance / colors
+        } else {
+            0.
+        };
+        0.70 * corr(0) + 0.30 * corr(1) - penalty
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detects_and_reads_the_ritual_guide_frame() {
+        let reader = Reader::load(Path::new("assets")).unwrap();
+        let guide = image::load_from_memory(include_bytes!("../tests/fixtures/ritual.png"))
+            .unwrap()
+            .into_rgb8();
+        // The guide uses a crop at about 59.6 pixels per cell.
+        let factor = CELL / 59.6;
+        let guide = imageops::resize(
+            &guide,
+            (guide.width() as f32 * factor).round() as u32,
+            (guide.height() as f32 * factor).round() as u32,
+            imageops::FilterType::Triangle,
+        );
+        let mut frame = RgbImage::new(1920, 1440);
+        imageops::replace(&mut frame, &guide, 350, 155);
+        let grid = reader.locate(&frame).expect("Ritual tribute bar");
+        assert_eq!((grid.0, grid.1), (416, 356));
+        let matches = reader.scan(&frame, grid);
+        for (name, slot) in [
+            ("Dunkelhalt", (5, 0, 2, 2)),
+            ("The Sentry", (4, 6, 2, 4)),
+            ("Doomgate", (6, 2, 2, 4)),
+            ("Omen of Bartering", (1, 9, 1, 1)),
+        ] {
+            let (x, y, w, h) = slot;
+            assert!(
+                matches
+                    .iter()
+                    .any(|m| m.name == name && m.rect == grid.slot(x, y, w, h)),
+                "Expected {name} at {slot:?}"
+            );
+        }
+        assert!(
+            matches
+                .iter()
+                .all(|m| !m.rect.overlaps(grid.slot(8, 0, 4, 10)))
+        );
+        frame
+            .rows_mut()
+            .skip(1058)
+            .for_each(|row| row.for_each(|pixel| *pixel = image::Rgb([0; 3])));
+        assert!(
+            reader.locate(&frame).is_none(),
+            "Ignore the item grid without the tribute bar"
+        );
+    }
+}
