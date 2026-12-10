@@ -1,7 +1,7 @@
 use crate::{Result, anchor::Anchor, ocr::Ocr, ritual::Rect, settings::is_tier};
 use image::{Rgb, RgbImage, imageops};
 use scraper::{Html, Selector};
-use std::{collections::BTreeMap, path::Path, time::Duration};
+use std::{collections::BTreeMap, time::Duration};
 
 #[derive(Clone)]
 pub(crate) struct Rating {
@@ -187,12 +187,12 @@ pub struct Line {
 }
 
 impl Reader {
-    pub fn load(ui: &Path) -> Result<Self> {
-        let left = ui.join("rumour-frame-left.png");
+    pub fn load() -> Result<Self> {
+        let left = "ui/rumour-frame-left.png";
         Ok(Self {
-            coarse: Anchor::scaled(&left, 2)?,
-            left: Anchor::load(&left)?,
-            right: Anchor::load(&ui.join("rumour-frame-right.png"))?,
+            coarse: Anchor::scaled(left, 2)?,
+            left: Anchor::load(left)?,
+            right: Anchor::load("ui/rumour-frame-right.png")?,
             ocr: Ocr::english()?,
         })
     }
@@ -337,7 +337,7 @@ mod tests {
         if Ocr::english().is_err() {
             return;
         }
-        let reader = Reader::load(Path::new("assets/ui")).unwrap();
+        let reader = Reader::load().unwrap();
         let guide = image::load_from_memory(include_bytes!("../tests/fixtures/rumours.png"))
             .unwrap()
             .into_rgb8();

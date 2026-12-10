@@ -1,8 +1,8 @@
 use super::{Catalog, Corrupted, Group, GroupKind, Profile, Rule};
+use crate::assets;
 use crate::{Result, anchor::Anchor, ocr::Ocr, ritual::Rect};
 use image::{Rgb, RgbImage, imageops};
 use serde_json::Value;
-use std::{fs, path::Path};
 
 struct Caps {
     left: Anchor,
@@ -18,17 +18,16 @@ pub struct Reader {
 }
 
 impl Reader {
-    pub fn load(assets: &Path) -> Result<Self> {
-        Self::with_ocr(assets, Ocr::english()?)
+    pub fn load() -> Result<Self> {
+        Self::with_ocr(Ocr::english()?)
     }
 
-    fn with_ocr(assets: &Path, ocr: Ocr) -> Result<Self> {
+    fn with_ocr(ocr: Ocr) -> Result<Self> {
         let mut caps = Vec::new();
         for style in ["rare", "magic", "white"] {
             let cap = |side, divisor: f32| -> Result<Anchor> {
                 let art =
-                    image::open(assets.join(format!("ui/tooltip-header-{style}-{side}.png")))?
-                        .into_luma8();
+                    assets::image(&format!("ui/tooltip-header-{style}-{side}.png"))?.into_luma8();
                 let factor = 0.9 / divisor;
                 let art = imageops::resize(
                     &art,
@@ -47,8 +46,8 @@ impl Reader {
         }
         Ok(Self {
             caps,
-            waystones: serde_json::from_slice(&fs::read(assets.join("waystones/mods.json"))?)?,
-            tablets: serde_json::from_slice(&fs::read(assets.join("tablets/mods.json"))?)?,
+            waystones: serde_json::from_slice(assets::bytes("waystones/mods.json")?)?,
+            tablets: serde_json::from_slice(assets::bytes("tablets/mods.json")?)?,
             ocr,
         })
     }
@@ -329,7 +328,7 @@ mod tests {
         let Ok(ocr) = Ocr::english() else {
             return;
         };
-        let reader = Reader::with_ocr(Path::new("assets"), ocr).unwrap();
+        let reader = Reader::with_ocr(ocr).unwrap();
         for (bytes, expected) in [
             (
                 include_bytes!("../../tests/fixtures/waystone.png").as_slice(),

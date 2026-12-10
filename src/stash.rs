@@ -1,10 +1,10 @@
+use crate::assets;
 use crate::{
     Result,
     ritual::{self, Rect},
 };
 use image::{GrayImage, RgbImage, imageops};
 use serde::Deserialize;
-use std::{fs, path::Path};
 
 #[derive(Clone, Copy, Deserialize)]
 struct Area {
@@ -113,14 +113,14 @@ pub struct Reading<'a> {
 }
 
 impl Reader {
-    pub fn load(ui: &Path) -> Result<Self> {
-        let layout: Layout = serde_json::from_slice(&fs::read(ui.join("stash-tabs.json"))?)?;
+    pub fn load() -> Result<Self> {
+        let layout: Layout = serde_json::from_slice(assets::bytes("ui/stash-tabs.json")?)?;
         let area = layout.template_area;
         if area.width < 40 || area.height < 40 {
             return Err("Invalid stash template area".into());
         }
         let read = |file: &str| -> Result<GrayImage> {
-            let img = image::open(ui.join(file))?.into_luma8();
+            let img = assets::image(&format!("ui/{file}"))?.into_luma8();
             if img.dimensions() != (area.width, area.height) {
                 return Err(format!("Wrong stash template size: {file}").into());
             }
@@ -395,8 +395,8 @@ mod tests {
 
     #[test]
     fn reads_filled_slots_in_orbs_guide() {
-        let reader = Reader::load(Path::new("assets/ui")).unwrap();
-        let art = ritual::Reader::load(Path::new("assets")).unwrap();
+        let reader = Reader::load().unwrap();
+        let art = ritual::Reader::load().unwrap();
         let guide = image::load_from_memory(include_bytes!("../tests/fixtures/stash.png"))
             .unwrap()
             .into_rgb8();

@@ -167,13 +167,13 @@ impl Profile {
         )?)
     }
 
-    pub fn query(&self, assets: &Path, online_stashes: bool) -> Result<Value> {
-        let catalog: Catalog =
-            serde_json::from_slice(&fs::read(assets.join(if self.kind.is_some() {
-                "tablets/mods.json"
-            } else {
-                "waystones/mods.json"
-            }))?)?;
+    pub fn query(&self, online_stashes: bool) -> Result<Value> {
+        let file = if self.kind.is_some() {
+            "tablets/mods.json"
+        } else {
+            "waystones/mods.json"
+        };
+        let catalog = serde_json::from_slice(crate::assets::bytes(file)?)?;
         let query = self.query_with_catalog(&catalog, online_stashes)?;
         log::debug!("Built query from a saved trade profile.");
         Ok(query)
@@ -291,7 +291,7 @@ mod tests {
             {"kind":"or","rules":[{"text":"Players have #% less Cooldown Recovery Rate","min":15}]},
             {"kind":"not","rules":[{"text":"#% increased Monster Damage","min":10}]}
         ]})).unwrap();
-        let q = p.query(Path::new("assets"), false).unwrap();
+        let q = p.query(false).unwrap();
         assert_eq!(
             q["query"]["filters"]["map_filters"]["filters"]["map_tier"],
             json!({"min":14,"max":16})
@@ -307,11 +307,11 @@ mod tests {
     fn tablet_query_uses_base_type_and_rejects_a_waystone_range() {
         let mut p: Profile =
             serde_json::from_value(json!({"kind":"Breach Tablet","usesMin":7})).unwrap();
-        let q = p.query(Path::new("assets"), true).unwrap();
+        let q = p.query(true).unwrap();
         assert_eq!(q["query"]["type"], "Breach Tablet");
         assert_eq!(q["query"]["stats"][0]["filters"][0]["value"]["min"], 7);
         assert_eq!(q["query"]["status"]["option"], "available");
         p.tier_min = Some(10);
-        assert!(p.query(Path::new("assets"), true).is_err());
+        assert!(p.query(true).is_err());
     }
 }

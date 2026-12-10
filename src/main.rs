@@ -4,6 +4,7 @@
 )]
 
 mod anchor;
+mod assets;
 mod logging;
 mod market;
 #[cfg(windows)]
@@ -156,12 +157,6 @@ fn run() -> Result<()> {
             "Select one price mode. Use --include-online only with a trade profile.".into(),
         );
     }
-    let adjacent = std::env::current_exe()?.with_file_name("assets");
-    let assets = if adjacent.is_dir() {
-        adjacent
-    } else {
-        "assets".into()
-    };
     if settings_ui {
         #[cfg(windows)]
         {
@@ -177,7 +172,7 @@ fn run() -> Result<()> {
             };
             let _owner = tray::InstanceOwner::register(tray::SETTINGS_LOCK)?;
             log::info!("Opening the settings window.");
-            return ui::run(assets);
+            return ui::run();
         }
         #[cfg(not(windows))]
         return Err("The settings window requires Windows.".into());
@@ -205,7 +200,7 @@ fn run() -> Result<()> {
         log::info!("Processing a trade profile (live lookup: {live}).");
         let profile = profiles::Profile::read(std::path::Path::new(&file))
             .map_err(|error| format!("Cannot read {file}: {error}"))?;
-        let query = profile.query(&assets, online_stashes)?;
+        let query = profile.query(online_stashes)?;
         if live {
             let book = market::Prices::load(market_league)?;
             let answer = trade::price(&query, &book)?;
@@ -244,27 +239,27 @@ fn run() -> Result<()> {
     #[cfg(windows)]
     {
         log::info!("Loading overlay readers.");
-        let reader = ritual::Reader::load(&assets).map_err(|error| {
+        let reader = ritual::Reader::load().map_err(|error| {
             log::error!("Cannot load the Ritual reader assets.");
-            format!("Cannot load {}: {error}", assets.display())
+            format!("Cannot load Ritual assets: {error}")
         })?;
-        let stash = stash::Reader::load(&assets.join("ui")).map_err(|error| {
+        let stash = stash::Reader::load().map_err(|error| {
             log::error!("Cannot load the Stash reader assets.");
             format!("Cannot load stash templates: {error}")
         })?;
-        let remnant = remnant::Reader::load(&assets.join("ui"))
+        let remnant = remnant::Reader::load()
             .map_err(|error| {
                 log::warn!("Expedition reader unavailable. Check the Windows English (United States) OCR language pack and reader assets.");
                 eprintln!("Expedition prices unavailable. Check that Windows English (United States) text recognition is installed: {error}");
             })
             .ok();
-        let rumours = rumours::Reader::load(&assets.join("ui"))
+        let rumours = rumours::Reader::load()
             .map_err(|error| {
                 log::warn!("Island Rumours reader unavailable. Check the reader assets and Windows OCR language pack.");
                 eprintln!("Island Rumours unavailable: {error}");
             })
             .ok();
-        let tooltip = profiles::TooltipReader::load(&assets)
+        let tooltip = profiles::TooltipReader::load()
             .map_err(|error| {
                 log::warn!("Tooltip lookup reader unavailable. Check the reader assets and Windows OCR language pack.");
                 eprintln!("Tooltip price lookup unavailable: {error}");
