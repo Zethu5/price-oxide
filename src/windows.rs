@@ -140,12 +140,12 @@ fn fit_window_frame(frame: RECT, work: RECT) -> Option<[i32; 4]> {
 
 #[test]
 fn settings_frame_fits_the_work_area_at_125_percent() {
-    // 900 × 864 at 125%, with 16 × 40 pixels of window chrome.
+    // 900 × 936 at 125%, with 16 × 40 pixels of window chrome.
     let frame = RECT {
         left: 100,
         top: 100,
         right: 1241,
-        bottom: 1220,
+        bottom: 1310,
     };
     let work = RECT {
         left: 0,
