@@ -1,5 +1,5 @@
-<h1>
-  <img src="assets/app-icon.png" alt="" width="72" height="72">
+<h1 align="center">
+  <img src="assets/app-icon.png" alt="" width="72" height="72"><br>
   <img src="assets/app-name.png" alt="Price Oxide" width="216" height="72">
 </h1>
 
