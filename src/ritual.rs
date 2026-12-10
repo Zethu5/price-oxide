@@ -1,7 +1,8 @@
+use crate::assets;
 use crate::{Result, anchor::Anchor};
 use image::{RgbImage, RgbaImage, imageops};
 use serde::Deserialize;
-use std::{collections::BTreeMap, fs, path::Path};
+use std::collections::BTreeMap;
 
 const CELL: f32 = 70.18;
 const COLUMNS: u32 = 12;
@@ -75,11 +76,10 @@ pub struct Reader {
 }
 
 impl Reader {
-    pub fn load(assets: &Path) -> Result<Self> {
-        let catalog = assets.join("catalog");
+    pub fn load() -> Result<Self> {
         let items =
-            serde_json::from_slice::<Catalog>(&fs::read(catalog.join("catalog.json"))?)?.items;
-        let anchor = Anchor::load(&assets.join("ui/favours-tribute-bar.png"))?;
+            serde_json::from_slice::<Catalog>(assets::bytes("catalog/catalog.json")?)?.items;
+        let anchor = Anchor::load("ui/favours-tribute-bar.png")?;
 
         let mut refs = BTreeMap::<_, Vec<_>>::new();
         let mut shared_slot = Vec::new();
@@ -93,7 +93,7 @@ impl Reader {
             if !ritual_size && !shared {
                 continue;
             }
-            let art = image::open(catalog.join(&item.image))?.into_rgba8();
+            let art = assets::image(&format!("catalog/{}", item.image))?.into_rgba8();
             if shared && let Some(reference) = Reference::new(id, &art, 2, 1, 1., (0., 0.)) {
                 shared_slot.push(reference);
             }
@@ -404,7 +404,7 @@ mod tests {
 
     #[test]
     fn detects_and_reads_the_ritual_guide_frame() {
-        let reader = Reader::load(Path::new("assets")).unwrap();
+        let reader = Reader::load().unwrap();
         let guide = image::load_from_memory(include_bytes!("../tests/fixtures/ritual.png"))
             .unwrap()
             .into_rgb8();

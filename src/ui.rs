@@ -1,5 +1,5 @@
 use crate::{
-    Result, logging,
+    Result, assets, logging,
     market::{self, Prices, unit_name},
     rumours::Ratings,
     settings::{self, Settings},
@@ -10,7 +10,7 @@ use serde::Deserialize;
 use std::{
     collections::HashMap,
     fs,
-    path::{Path, PathBuf},
+    path::PathBuf,
     sync::mpsc,
     thread,
     time::{Duration, Instant},
@@ -58,7 +58,6 @@ struct RuneRow {
 }
 
 struct Window {
-    assets: PathBuf,
     runes: Option<Result<Vec<RuneRow>>>,
     rune_job: Option<mpsc::Receiver<Result<Vec<RuneRow>>>>,
     logs: Option<Result<Vec<String>>>,
@@ -85,16 +84,16 @@ struct Window {
     custom_tier: String,
 }
 
-pub fn run(assets: PathBuf) -> Result<()> {
+pub fn run() -> Result<()> {
     let file = settings::directory()
         .ok_or("LOCALAPPDATA is not set")?
         .join("settings.json");
-    let logo = image::load_from_memory(include_bytes!("../assets/app-icon.png"))?.into_rgba8();
+    let logo = assets::image("app-icon.png")?.into_rgba8();
     let pixels = egui::ColorImage::from_rgba_unmultiplied(
         [logo.width() as usize, logo.height() as usize],
         logo.as_raw(),
     );
-    let app_name = image::load_from_memory(include_bytes!("../assets/app-name.png"))?.into_rgba8();
+    let app_name = assets::image("app-name.png")?.into_rgba8();
     let app_name = egui::ColorImage::from_rgba_unmultiplied(
         [app_name.width() as usize, app_name.height() as usize],
         app_name.as_raw(),
@@ -144,7 +143,6 @@ pub fn run(assets: PathBuf) -> Result<()> {
             }
             log::info!("Settings window ready.");
             Ok(Box::new(Window {
-                assets,
                 runes: None,
                 rune_job: None,
                 logs: None,
@@ -179,19 +177,15 @@ pub fn run(assets: PathBuf) -> Result<()> {
     .map_err(|error| format!("Cannot open the settings window: {error}").into())
 }
 
-fn load_runes(ctx: &egui::Context, assets: &Path) -> Result<Vec<RuneRow>> {
-    let path = assets.join("runes/runes.json");
-    let book: RuneBook = fs::read(&path)
-        .map_err(|error| format!("{}: {error}", path.display()))
-        .and_then(|bytes| {
-            serde_json::from_slice(&bytes).map_err(|error| format!("{}: {error}", path.display()))
-        })?;
-    let icons = assets.join("runes/tome");
+fn load_runes(ctx: &egui::Context) -> Result<Vec<RuneRow>> {
+    let path = "runes/runes.json";
+    let book: RuneBook =
+        serde_json::from_slice(assets::bytes(path)?).map_err(|error| format!("{path}: {error}"))?;
     let mut runes: Vec<_> = book
         .runes
         .into_iter()
         .map(|mut rune| {
-            let icon = image::open(icons.join(format!("{}.png", rune.id)))
+            let icon = assets::image(&format!("runes/tome/{}.png", rune.id))
                 .ok()
                 .map(|img| {
                     let img = img.into_rgba8();
@@ -979,8 +973,7 @@ impl Window {
     fn refresh_runes(&mut self, ctx: &egui::Context) {
         log::debug!("Loading the rune reference.");
         self.runes = None;
-        let assets = self.assets.clone();
-        self.rune_job = Some(background(ctx, move |ctx| load_runes(ctx, &assets)));
+        self.rune_job = Some(background(ctx, load_runes));
     }
 
     fn rumours(&mut self, ui: &mut Ui, height: f32) -> bool {
@@ -1237,16 +1230,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn rune_reference_reports_missing_data_and_reads_the_shipped_book() {
+    fn rune_reference_reads_the_bundled_book_and_icons() {
         let ctx = egui::Context::default();
-        let failed = background(&ctx, |ctx| load_runes(ctx, Path::new("Cargo.toml")));
-        let result = failed
-            .recv_timeout(std::time::Duration::from_secs(5))
-            .unwrap();
-        assert!(matches!(result, Err(error) if error.to_string().contains("runes.json")));
-
-        let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
-        let rows = load_runes(&ctx, &assets).unwrap();
+        let rows = load_runes(&ctx).unwrap();
+        assert!(rows.iter().all(|row| row.icon.is_some()));
         assert!(
             rows.iter()
                 .any(|row| row.class == "Loot" && !row.effect.is_empty())

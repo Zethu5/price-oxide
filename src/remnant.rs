@@ -1,6 +1,5 @@
 use crate::{Result, anchor::Anchor, ocr::Ocr, ritual::Rect};
 use image::{RgbImage, imageops};
-use std::path::Path;
 
 pub struct Reader {
     anchor: Anchor,
@@ -33,9 +32,9 @@ impl Panel {
 }
 
 impl Reader {
-    pub fn load(ui: &Path) -> Result<Self> {
+    pub fn load() -> Result<Self> {
         Ok(Self {
-            anchor: Anchor::load(&ui.join("runeshape-page.png"))?,
+            anchor: Anchor::load("ui/runeshape-page.png")?,
             ocr: Ocr::english()?,
         })
     }
@@ -144,14 +143,14 @@ mod tests {
 
     #[test]
     fn reads_remnant_guide_with_windows_ocr() {
-        let Ok(reader) = Reader::load(Path::new("assets/ui")) else {
+        let Ok(reader) = Reader::load() else {
             eprintln!("Windows English OCR not available");
             return;
         };
         let guide = image::load_from_memory(include_bytes!("../tests/fixtures/remnant.png"))
             .unwrap()
             .into_rgb8();
-        let anchor = image::open("assets/ui/runeshape-page.png")
+        let anchor = crate::assets::image("ui/runeshape-page.png")
             .unwrap()
             .into_rgb8();
         let mut frame = RgbImage::new(1920, 1440);

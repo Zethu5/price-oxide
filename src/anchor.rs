@@ -1,6 +1,6 @@
-use crate::Result;
+use crate::{Result, assets};
 use image::{GrayImage, RgbImage, imageops};
-use std::{ops::RangeInclusive, path::Path};
+use std::ops::RangeInclusive;
 
 pub struct Anchor {
     size: (u32, u32),
@@ -8,12 +8,12 @@ pub struct Anchor {
 }
 
 impl Anchor {
-    pub fn load(path: &Path) -> Result<Self> {
-        Self::scaled(path, 1)
+    pub fn load(name: &str) -> Result<Self> {
+        Self::scaled(name, 1)
     }
 
-    pub fn scaled(path: &Path, divisor: u32) -> Result<Self> {
-        let img = image::open(path)?.into_luma8();
+    pub fn scaled(name: &str, divisor: u32) -> Result<Self> {
+        let img = assets::image(name)?.into_luma8();
         let img = if divisor == 1 {
             img
         } else {
@@ -24,8 +24,7 @@ impl Anchor {
                 imageops::FilterType::Triangle,
             )
         };
-        Self::from_gray(&img)
-            .ok_or_else(|| format!("Invalid anchor image: {}", path.display()).into())
+        Self::from_gray(&img).ok_or_else(|| format!("Invalid anchor image: {name}").into())
     }
 
     #[cfg(windows)]
