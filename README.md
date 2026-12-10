@@ -14,13 +14,35 @@ Use 64-bit Windows 10 version 2004 or later. No installer or separate assets fol
 
 ## App tabs
 
-| Tab | What you can do |
-| --- | --- |
-| **Settings** | Select your league and currency, set a minimum price, and choose what the overlay scans. Turn on **Scan automatically** to scan without pressing **Alt+F**. |
-| **Rumours** | Compare community ratings for Island Rumours. Set personal ratings to use instead of community ratings. |
-| **Runes** | Look up Expedition runes, their effects, and their classes. |
-| **Info** | Check game support and overlay hotkeys. See what price labels such as `<` and `?` mean. |
-| **Logs** | Check recent app activity and errors, with the newest entries first. |
+### Settings
+
+Select your league and currency, set a minimum price, and choose what the overlay scans. Turn on **Scan automatically** to scan without pressing **Alt+F**.
+
+![Settings tab showing price controls, scan options, and hotkeys](docs/screenshots/settings.png)
+
+### Rumours
+
+Compare community ratings for Island Rumours. Set personal ratings to use instead of community ratings.
+
+![Rumours tab showing the community ratings table and personal rating controls](docs/screenshots/rumours.png)
+
+### Runes
+
+Look up Expedition runes, their effects, and their classes.
+
+![Runes tab showing rune icons, effects, and color-coded classes](docs/screenshots/runes.png)
+
+### Info
+
+Check game support and overlay hotkeys. See what price labels such as `<` and `?` mean.
+
+![Info tab showing game support, hotkeys, and price label meanings](docs/screenshots/info.png)
+
+### Logs
+
+Check recent app activity and errors, with the newest entries first.
+
+![Logs tab showing recent activity from a sample session](docs/screenshots/logs.png)
 
 ## In game
 
