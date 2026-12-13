@@ -18,36 +18,69 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
 
-      - name: Cache compiled Rust dependencies
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-
-      - name: Build the desktop executable
-        run: cargo build --release --locked --features desktop-launcher
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          path: target/release/price-oxide.exe
-          archive: false
-          if-no-files-found: error
-
-      - name: Publish the main build
+      - name: Set the release version
+        id: version
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          $metadata = cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json
-          if ($LASTEXITCODE -ne 0) { throw 'Cannot read Cargo metadata.' }
-          $version = ($metadata.packages | Where-Object name -eq 'price-oxide').version
-          if (!$version) { throw 'Cannot find the Price Oxide version.' }
-          $tag = "v$version-build.$env:GITHUB_RUN_NUMBER"
-          gh release view $tag --json tagName 2>$null
-          if ($LASTEXITCODE -eq 0) {
-            Write-Output "Release $tag already exists."
-            exit 0
+          $stable = '^v[0-9]+\.[0-9]+\.[0-9]+$'
+          $tags = git tag --sort=-version:refname --points-at $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot read tags for this commit.' }
+          $tag = $tags | Where-Object { $_ -match $stable } | Select-Object -First 1
+          if ($tag) {
+            $draft = gh release view $tag --json isDraft --jq .isDraft 2>$null
+            if ($LASTEXITCODE -eq 0) {
+              if ($draft -eq 'true') { throw "Release $tag is still a draft." }
+              'published=true' >> $env:GITHUB_OUTPUT
+              Write-Output "Release $tag already exists."
+              exit 0
+            }
+          } else {
+            $tags = git tag --sort=-version:refname
+            if ($LASTEXITCODE -ne 0) { throw 'Cannot read release tags.' }
+            $last = $tags | Where-Object { $_ -match $stable } | Select-Object -First 1
+            if (!$last) { throw 'Cannot find a stable release tag.' }
+            $previous = [version]$last.Substring(1)
+            $tag = "v$($previous.Major).$($previous.Minor).$($previous.Build + 1)"
           }
-          git ls-remote --exit-code --tags "https://github.com/$env:GH_REPO.git" "refs/tags/$tag"
-          if ($LASTEXITCODE -ne 2) { throw "Cannot confirm that tag $tag is unused." }
-          gh release create $tag target/release/price-oxide.exe --target $env:GITHUB_SHA --title "Price Oxide $version (build $env:GITHUB_RUN_NUMBER)" --generate-notes --latest
+          $version = $tag.Substring(1)
+          foreach ($file in 'Cargo.toml', 'Cargo.lock') {
+            $path = (Resolve-Path $file).Path
+            $text = [IO.File]::ReadAllText($path)
+            $pattern = '(?m)^(name = "price-oxide"\r?\nversion = )"[^"]+"'
+            if ($text -notmatch $pattern) { throw "Cannot find the package version in $file." }
+            [IO.File]::WriteAllText($path, ($text -replace $pattern, ('${1}"' + $version + '"')))
+          }
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+
+      - name: Cache compiled Rust dependencies
+        if: steps.version.outputs.published != 'true'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Build the desktop executable
+        if: steps.version.outputs.published != 'true'
+        run: cargo build --release --locked --features desktop-launcher
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.version.outputs.published != 'true'
+        with:
+          path: target/release/price-oxide.exe
+          archive: false
+          overwrite: true
+          if-no-files-found: error
+
+      - name: Publish the main build
+        if: steps.version.outputs.tag != ''
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          $version = $env:RELEASE_TAG.Substring(1)
+          gh release create $env:RELEASE_TAG target/release/price-oxide.exe --target $env:GITHUB_SHA --title "Price Oxide $version" --generate-notes --latest
