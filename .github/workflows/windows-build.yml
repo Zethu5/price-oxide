@@ -31,8 +31,8 @@ jobs:
           archive: false
           if-no-files-found: error
 
-      - name: Publish a new version
-        if: github.ref == 'refs/heads/main'
+      - name: Publish the main build
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -42,7 +42,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Cannot read Cargo metadata.' }
           $version = ($metadata.packages | Where-Object name -eq 'price-oxide').version
           if (!$version) { throw 'Cannot find the Price Oxide version.' }
-          $tag = "v$version"
+          $tag = "v$version-build.$env:GITHUB_RUN_NUMBER"
           gh release view $tag --json tagName 2>$null
           if ($LASTEXITCODE -eq 0) {
             Write-Output "Release $tag already exists."
@@ -50,4 +50,4 @@ jobs:
           }
           git ls-remote --exit-code --tags "https://github.com/$env:GH_REPO.git" "refs/tags/$tag"
           if ($LASTEXITCODE -ne 2) { throw "Cannot confirm that tag $tag is unused." }
-          gh release create $tag target/release/price-oxide.exe --target $env:GITHUB_SHA --title "Price Oxide $version" --generate-notes
+          gh release create $tag target/release/price-oxide.exe --target $env:GITHUB_SHA --title "Price Oxide $version (build $env:GITHUB_RUN_NUMBER)" --generate-notes --latest

@@ -53,9 +53,8 @@ Check recent app activity and errors, with the newest entries first.
 
 ## Publish a release
 
-1. Increase the package version in `Cargo.toml` and `Cargo.lock`.
-2. Merge the version change into `main`.
+Each push to `main` starts a Windows build. If the build succeeds, GitHub Actions publishes `price-oxide.exe` as the latest release.
 
-After a successful Windows build, GitHub Actions publishes `price-oxide.exe` under the new `v` tag. It does not replace an existing release.
+The tag includes the Cargo version and the workflow run number, for example `v1.0.3-build.17`. No version change is necessary. A rerun does not replace an existing release.
 
 [MIT license](LICENSE). Game art belongs to Grinding Gear Games.
