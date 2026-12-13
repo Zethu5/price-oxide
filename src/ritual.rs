@@ -9,6 +9,8 @@ const COLUMNS: u32 = 12;
 const RITUAL_ROWS: u32 = 10;
 const INVENTORY_ROWS: u32 = 5;
 const VENDOR_ROWS: u32 = 11;
+const STASH_ROWS: u32 = 12;
+const STASH_CELL: u32 = 70;
 const W: usize = 16;
 const H: usize = 24;
 
@@ -34,7 +36,13 @@ pub struct Grid(u32, u32, u32);
 
 impl Grid {
     fn slot(self, x: u32, y: u32, w: u32, h: u32) -> Rect {
-        let at = |n| (CELL * n as f32).round() as u32;
+        let at = |n| {
+            if self.2 == STASH_ROWS {
+                STASH_CELL * n
+            } else {
+                (CELL * n as f32).round() as u32
+            }
+        };
         Rect {
             x: self.0 + at(x),
             y: self.1 + at(y),
@@ -75,6 +83,9 @@ pub struct Reader {
     anchor: Anchor,
     inventory_corner: Anchor,
     vendor_title: Anchor,
+    stash_corners: (Anchor, Anchor),
+    item_socket: Anchor,
+    socket_refs: Vec<Reference>,
     corpse_title: (Anchor, Anchor),
     items: Vec<Item>,
     refs: BTreeMap<(u32, u32), Vec<Reference>>,
@@ -96,6 +107,7 @@ impl Reader {
 
         let mut refs = BTreeMap::<_, Vec<_>>::new();
         let mut unique_refs = BTreeMap::<_, Vec<_>>::new();
+        let mut socket_refs = Vec::new();
         let mut shared_slot = Vec::new();
         for (id, item) in items.iter().enumerate() {
             let (w, h) = (item.width, item.height);
@@ -129,6 +141,23 @@ impl Reader {
             for &(scale, dx, dy) in variants {
                 if let Some(reference) = Reference::new(id, &art, w, h, scale, (dx, dy)) {
                     if item.kind == "unique" {
+                        if (w, h) == (2, 2)
+                            && let Some(masked) = Reference::from_samples(
+                                id,
+                                reference
+                                    .samples
+                                    .iter()
+                                    .copied()
+                                    .filter(|(i, _)| {
+                                        ((i % W) as f32 - 7.5).powi(2) / 3.4f32.powi(2)
+                                            + ((i / W) as f32 - 10.5).powi(2) / 5.1f32.powi(2)
+                                            > 1.
+                                    })
+                                    .collect(),
+                            )
+                        {
+                            socket_refs.push(masked);
+                        }
                         unique_refs
                             .entry((w, h))
                             .or_default()
@@ -152,6 +181,12 @@ impl Reader {
             anchor,
             inventory_corner,
             vendor_title,
+            stash_corners: (
+                Anchor::load("ui/stash-grid-top-left.png")?,
+                Anchor::load("ui/stash-grid-bottom-right.png")?,
+            ),
+            item_socket: Anchor::load("ui/item-socket.png")?,
+            socket_refs,
             corpse_title,
             items,
             refs,
@@ -204,6 +239,22 @@ impl Reader {
             0.88,
         )?;
         Some(Grid(x - dx, y + dy, VENDOR_ROWS))
+    }
+
+    pub fn locate_stash_grid(&self, frame: &RgbImage) -> Option<Grid> {
+        // shortcut: Use the standard keyboard stash position. Add other layouts when fixtures exist.
+        let (top, bottom) = &self.stash_corners;
+        let mut best = (0.85, None);
+        top.visit(frame, 0..=120, 110..=300, |x, y, score| {
+            if score > best.0
+                && bottom
+                    .find(frame, x + 845..=x + 849, y + 850..=y + 854, 0.88)
+                    .is_some()
+            {
+                best = (score, Some(Grid(x + 12, y + 12, STASH_ROWS)));
+            }
+        });
+        best.1
     }
 
     pub fn scan_corpse(&self, frame: &RgbImage) -> Option<(Rect, Vec<(Rect, Option<&str>)>)> {
@@ -303,12 +354,12 @@ impl Reader {
 
     pub fn scan(&self, frame: &RgbImage, grid: Grid) -> Vec<Match<'_>> {
         let rows = grid.2;
-        let refs_by_size = if rows == VENDOR_ROWS {
+        let refs_by_size = if matches!(rows, VENDOR_ROWS | STASH_ROWS) {
             &self.unique_refs
         } else {
             &self.refs
         };
-        let occupied: [[bool; COLUMNS as usize]; VENDOR_ROWS as usize] = std::array::from_fn(|y| {
+        let occupied: [[bool; COLUMNS as usize]; STASH_ROWS as usize] = std::array::from_fn(|y| {
             std::array::from_fn(|x| {
                 y < rows as usize && occupied(frame, grid.slot(x as u32, y as u32, 1, 1))
             })
@@ -336,16 +387,35 @@ impl Reader {
                     {
                         continue;
                     }
-                    let thresholds = if rows == INVENTORY_ROWS && w * h == 1 {
+                    let thresholds = if rows == STASH_ROWS {
+                        (0.82, 0.10)
+                    } else if rows == INVENTORY_ROWS && w * h == 1 {
                         (0.75, 0.05)
                     } else if w * h == 1 {
                         (0.50, 0.04)
                     } else {
                         (0.75, 0.10)
                     };
-                    if let Some(item) =
-                        self.match_art(frame, rect, refs, &[], thresholds, rows != RITUAL_ROWS)
+                    let mut item =
+                        self.match_art(frame, rect, refs, &[], thresholds, rows != RITUAL_ROWS);
+                    // A visible socket hides the center of the item's artwork.
+                    if matches!(rows, INVENTORY_ROWS | STASH_ROWS)
+                        && (w, h) == (2, 2)
+                        && item.is_none()
+                        && self
+                            .item_socket
+                            .find(
+                                frame,
+                                rect.x + 46..=rect.x + 50,
+                                rect.y + 41..=rect.y + 45,
+                                0.88,
+                            )
+                            .is_some()
                     {
+                        item =
+                            self.match_art(frame, rect, &self.socket_refs, &[], thresholds, true);
+                    }
+                    if let Some(item) = item {
                         proposals.push(item);
                     }
                 }
@@ -551,6 +621,10 @@ impl Reference {
                 }
             }
         }
+        Self::from_samples(id, samples)
+    }
+
+    fn from_samples(id: usize, mut samples: Vec<(usize, Pixel)>) -> Option<Self> {
         if samples.len() < 12 {
             return None;
         }
@@ -822,6 +896,70 @@ mod tests {
         for ignored in [grid.slot(4, 0, 8, 5), grid.slot(1, 0, 2, 2)] {
             assert!(matches.iter().all(|m| !m.rect.overlaps(ignored)));
         }
+    }
+
+    #[test]
+    fn detects_a_socketed_unique_in_the_inventory() {
+        let reader = Reader::load().unwrap();
+        let inventory = image::load_from_memory(include_bytes!(
+            "../tests/fixtures/inventory-socketed-unique.png"
+        ))
+        .unwrap()
+        .into_rgb8();
+        let mut frame = RgbImage::new(2560, 1440);
+        imageops::replace(&mut frame, &inventory, 1676, 745);
+        let grid = reader.locate_inventory(&frame).expect("Inventory corner");
+        let matches = reader.scan(&frame, grid);
+        for (name, rect) in [
+            ("Wake of Destruction", grid.slot(3, 1, 2, 2)),
+            ("Glowswarm", grid.slot(0, 2, 1, 1)),
+            ("Sanguis Heroum", grid.slot(0, 3, 1, 1)),
+        ] {
+            assert!(
+                matches
+                    .iter()
+                    .any(|item| item.rect == rect && item.name == name && !item.ambiguous),
+                "Expected {name}"
+            );
+        }
+    }
+
+    #[test]
+    fn detects_uniques_in_a_regular_stash_tab() {
+        let reader = Reader::load().unwrap();
+        let stash = image::load_from_memory(include_bytes!("../tests/fixtures/stash-uniques.png"))
+            .unwrap()
+            .into_rgb8();
+        let mut frame = RgbImage::new(1600, 1440);
+        imageops::replace(&mut frame, &stash, 37, 15);
+        let grid = reader
+            .locate_stash_grid(&frame)
+            .expect("Standard stash grid");
+        assert_eq!(
+            grid.bounds(),
+            Rect {
+                x: 60,
+                y: 184,
+                w: 840,
+                h: 840
+            }
+        );
+        let matches = reader.scan(&frame, grid);
+        for (name, rect) in [
+            ("Glowswarm", grid.slot(0, 0, 1, 1)),
+            ("Wake of Destruction", grid.slot(0, 2, 2, 2)),
+            ("Sanguis Heroum", grid.slot(1, 6, 1, 1)),
+        ] {
+            assert!(
+                matches
+                    .iter()
+                    .any(|m| m.name == name && m.rect == rect && !m.ambiguous),
+                "Expected {name}"
+            );
+        }
+        assert_eq!(matches.len(), 3);
+        imageops::replace(&mut frame, &RgbImage::new(40, 40), 885, 1014);
+        assert!(reader.locate_stash_grid(&frame).is_none());
     }
 
     #[test]

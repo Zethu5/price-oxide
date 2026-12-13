@@ -1223,6 +1223,19 @@ fn scan(
                     .collect(),
                 panel,
             )
+        } else if let Some((bounds, items)) = (settings.stash && prices.is_some())
+            .then(|| {
+                let grid = reader.locate_stash_grid(&frame)?;
+                let items: Vec<_> = reader
+                    .scan(&frame, grid)
+                    .into_iter()
+                    .map(|m| (m.rect, (!m.ambiguous).then_some(m.name), 1))
+                    .collect();
+                (!items.is_empty()).then_some((grid.bounds(), items))
+            })
+            .flatten()
+        {
+            (bounds, items, PricePanel::Stash)
         } else if let Some((remnant, panel)) = remnant
             .filter(|_| settings.expedition)
             .and_then(|r| r.locate(&frame).map(|panel| (r, panel)))

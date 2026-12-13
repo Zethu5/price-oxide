@@ -47,6 +47,7 @@ Check recent app activity and errors, with the newest entries first.
 ## In game
 
 - **Alt+F** toggles prices in your inventory, Ritual Favours, supported stash tabs, unique vendor offers, and Expedition remnants. It also shows Island Rumour ratings.
+- Standard 12×12 keyboard stash tabs show prices for unique items that Price Oxide recognizes by their artwork.
 - Enable **Stash and inventory** to scan the **Corpse** panel and unique items in the **Buy or Sell** panel.
 - A `?` in the **Corpse** panel marks an item without a reliable price. Other equipment slots are not scanned.
 - The unique catalog includes the [PoE2DB unique index](https://poe2db.tw/us/Unique_item) and [Conquerors of Wraeclast uniques](https://poe2db.tw/us/Conquerors_of_Wraeclast_uniques). Prices come from poe.ninja.
