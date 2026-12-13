@@ -40,10 +40,19 @@ thread_local! {
 }
 
 struct Label {
-    right: i32,
-    bottom: i32,
+    x: i32,
+    y: i32,
+    centered: bool,
     text: Vec<u16>,
     color: COLORREF,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PricePanel {
+    Ritual,
+    Stash,
+    Gems,
+    Expedition,
 }
 
 fn rgb(r: u8, g: u8, b: u8) -> COLORREF {
@@ -1094,8 +1103,9 @@ impl Lookup {
             held.game,
             screen,
             vec![Label {
-                right: px(160) - 3,
-                bottom: px(35) - 3,
+                x: px(160) - 3,
+                y: px(35) - 3,
+                centered: false,
                 text: held.label.encode_utf16().collect(),
                 color: rgb(255, 230, 145),
             }],
@@ -1145,8 +1155,8 @@ fn scan(
         right: origin.x + px(bounds.x + bounds.w),
         bottom: origin.y + px(bounds.y + bounds.h),
     };
-    let (open, rewards);
-    let (bounds, matches, ritual, expedition) =
+    let rewards;
+    let (bounds, matches, panel) =
         if let Some(grid) = settings.ritual.then(|| reader.locate(&frame)).flatten() {
             let bounds = grid.bounds();
             // shortcut: Hide labels on hover. Port tooltip bounds detection for partial display.
@@ -1160,12 +1170,23 @@ fn scan(
                     .into_iter()
                     .map(|m| (m.rect, m.name, 1))
                     .collect::<Vec<_>>(),
-                true,
-                false,
+                PricePanel::Ritual,
             )
-        } else if let Some(tab) = settings.stash.then(|| stash.locate(&frame)).flatten() {
-            open = tab;
-            let reading = open.scan(&frame, reader)?;
+        } else if let Some((reading, panel)) = settings
+            .stash
+            .then(|| {
+                stash
+                    .scan_gems(&frame, reader)
+                    .map(|reading| (reading, PricePanel::Gems))
+                    .or_else(|| {
+                        stash
+                            .locate(&frame)?
+                            .scan(&frame, reader)
+                            .map(|reading| (reading, PricePanel::Stash))
+                    })
+            })
+            .flatten()
+        {
             (
                 reading.bounds,
                 reading
@@ -1173,8 +1194,7 @@ fn scan(
                     .into_iter()
                     .map(|(rect, name)| (rect, name, 1))
                     .collect(),
-                false,
-                false,
+                panel,
             )
         } else if let Some((remnant, panel)) = remnant
             .filter(|_| settings.expedition)
@@ -1187,8 +1207,7 @@ fn scan(
                     .iter()
                     .map(|row| (row.rect, row.name.as_str(), row.count))
                     .collect(),
-                false,
-                true,
+                PricePanel::Expedition,
             )
         } else {
             let (reader, ratings) = rumours?;
@@ -1199,8 +1218,9 @@ fn scan(
                 .ok()?
                 .into_iter()
                 .map(|line| Label {
-                    right: px(bounds.w) - 3,
-                    bottom: px(line.bottom - bounds.y),
+                    x: px(bounds.w) - 3,
+                    y: px(line.bottom - bounds.y),
+                    centered: false,
                     text: line.text.encode_utf16().collect(),
                     color: rgb(255, 255, 255),
                 })
@@ -1208,30 +1228,31 @@ fn scan(
             return render(hwnd, game, place(bounds), labels).then_some("Island Rumours");
         };
     let screen = place(bounds);
-    if unsafe { GetForegroundWindow() } != game || (ritual && pointer_in(screen)) {
+    if unsafe { GetForegroundWindow() } != game
+        || (panel == PricePanel::Ritual && pointer_in(screen))
+    {
         return None;
     }
-    let labels = price_labels(matches, bounds, px, ritual, expedition, prices?, settings);
-    let panel = if ritual {
-        "Ritual"
-    } else if expedition {
-        "Expedition"
-    } else {
-        "Stash"
+    let labels = price_labels(matches, bounds, px, panel, prices?, settings);
+    let name = match panel {
+        PricePanel::Ritual => "Ritual",
+        PricePanel::Stash => "Stash",
+        PricePanel::Gems => "Gem Stash",
+        PricePanel::Expedition => "Expedition",
     };
-    render(hwnd, game, screen, labels).then_some(panel)
+    render(hwnd, game, screen, labels).then_some(name)
 }
 
 fn price_labels(
     matches: Vec<(Rect, &str, u16)>,
     bounds: Rect,
     px: impl Fn(u32) -> i32,
-    ritual: bool,
-    expedition: bool,
+    panel: PricePanel,
     book: &Prices,
     settings: &Settings,
 ) -> Vec<Label> {
     let floor = book.floor_divine(settings);
+    let expedition = panel == PricePanel::Expedition;
     let priced: Vec<_> = matches
         .into_iter()
         .filter_map(|(rect, name, count)| {
@@ -1255,15 +1276,33 @@ fn price_labels(
         .into_iter()
         .map(|(rect, price)| {
             let color = match price {
-                Some(value) if (ritual || expedition) && Some(value) == top => rgb(102, 255, 121),
+                Some(value)
+                    if matches!(panel, PricePanel::Ritual | PricePanel::Expedition)
+                        && Some(value) == top =>
+                {
+                    rgb(102, 255, 121)
+                }
                 Some(value) if value >= 1. => rgb(255, 162, 77),
                 Some(value) if value >= 0.2 => rgb(255, 220, 100),
                 Some(value) if value < 0.02 || value < floor => rgb(200, 200, 200),
                 _ => rgb(255, 255, 255),
             };
+            let centered = panel == PricePanel::Gems;
+            let (x, y) = if centered {
+                (
+                    px(rect.x + rect.w / 2 - bounds.x),
+                    px(rect.y - bounds.y) + 3,
+                )
+            } else {
+                (
+                    px(rect.x + rect.w - bounds.x) - 3,
+                    px(rect.y + rect.h - bounds.y) - 3,
+                )
+            };
             Label {
-                right: px(rect.x + rect.w - bounds.x) - 3,
-                bottom: px(rect.y + rect.h - bounds.y) - 3,
+                x,
+                y,
+                centered,
                 text: match price {
                     Some(value) if value < floor => "<".into(),
                     Some(value) => book.label(value, &settings.price_unit),
@@ -1298,22 +1337,34 @@ fn overlay_labels_apply_the_cutoff_in_the_selected_currency() {
         w: 80,
         h: 80,
     };
-    let labels = |expedition| {
+    let labels = |panel| {
         price_labels(
             vec![(rect, "Below", 1), (rect, "At", 1), (rect, "Above", 1)],
             rect,
             |n| n as i32,
-            false,
-            expedition,
+            panel,
             &book,
             &prefs,
         )
         .into_iter()
-        .map(|label| String::from_utf16(&label.text).unwrap())
+        .map(|label| {
+            let expected = if panel == PricePanel::Gems {
+                (40, 3, true)
+            } else {
+                (77, 77, false)
+            };
+            assert_eq!((label.x, label.y, label.centered), expected);
+            String::from_utf16(&label.text).unwrap()
+        })
         .collect::<Vec<_>>()
     };
-    assert_eq!(labels(false), ["<", "4 Orb of Alchemy", "6 Orb of Alchemy"]);
-    assert_eq!(labels(true), ["4 Orb of Alchemy", "6 Orb of Alchemy"]);
+    for panel in [PricePanel::Stash, PricePanel::Gems, PricePanel::Ritual] {
+        assert_eq!(labels(panel), ["<", "4 Orb of Alchemy", "6 Orb of Alchemy"]);
+    }
+    assert_eq!(
+        labels(PricePanel::Expedition),
+        ["4 Orb of Alchemy", "6 Orb of Alchemy"]
+    );
 }
 
 fn render(hwnd: HWND, game: HWND, screen: RECT, labels: Vec<Label>) -> bool {
@@ -1448,16 +1499,21 @@ unsafe extern "system" fn paint(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> L
                         font
                     },
                 );
-                SetTextAlign(dc, TA_RIGHT | TA_BOTTOM);
                 SetBkMode(dc, OPAQUE as i32);
                 SetBkColor(dc, rgb(16, 16, 16));
                 LABELS.with(|labels| {
                     for label in labels.borrow().iter() {
+                        let align = if label.centered {
+                            TA_CENTER | TA_TOP
+                        } else {
+                            TA_RIGHT | TA_BOTTOM
+                        };
+                        SetTextAlign(dc, align);
                         SetTextColor(dc, label.color);
                         TextOutW(
                             dc,
-                            label.right,
-                            label.bottom,
+                            label.x,
+                            label.y,
                             label.text.as_ptr(),
                             label.text.len() as i32,
                         );

@@ -48,7 +48,8 @@ Check recent app activity and errors, with the newest entries first.
 
 - **Alt+F** toggles prices in Ritual Favours, supported stash tabs, and Expedition remnants. It also shows Island Rumour ratings.
 - **Ctrl+Shift+F10** checks the price of a waystone or tablet under the pointer. Use the standard tooltip size.
-- Use windowed or borderless mode. Expedition, Island Rumours, and tooltip pricing require Windows **English (United States)** text recognition.
+- In the Gem Stash tab, sort by **Gem Level**. The overlay prices uncut gems in the first row below each visible level heading.
+- Use windowed or borderless mode. Expedition, Island Rumours, the Gem Stash tab, and tooltip pricing require Windows **English (United States)** text recognition.
 - Right-click the tray icon to refresh prices or exit.
 
 ## Publish a release
