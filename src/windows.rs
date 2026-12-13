@@ -50,6 +50,7 @@ struct Label {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum PricePanel {
     Ritual,
+    UniqueVendor,
     Stash,
     Gems,
     Expedition,
@@ -1238,6 +1239,19 @@ fn scan(
                 })
                 .collect();
             return render(hwnd, game, place(bounds), labels).then_some("Island Rumours");
+        } else if let Some((bounds, items)) = (settings.stash && prices.is_some())
+            .then(|| {
+                let grid = reader.locate_unique_vendor(&frame)?;
+                let items: Vec<_> = reader
+                    .scan(&frame, grid)
+                    .into_iter()
+                    .map(|m| (m.rect, (!m.ambiguous).then_some(m.name), 1))
+                    .collect();
+                (!items.is_empty()).then_some((grid.bounds(), items))
+            })
+            .flatten()
+        {
+            (bounds, items, PricePanel::UniqueVendor)
         } else {
             inventory.take()?
         };
@@ -1261,6 +1275,7 @@ fn scan(
     }
     let name = match panel {
         PricePanel::Ritual => "Ritual",
+        PricePanel::UniqueVendor => "Unique Vendor",
         PricePanel::Stash => "Stash",
         PricePanel::Gems => "Gem Stash",
         PricePanel::Expedition => "Expedition",

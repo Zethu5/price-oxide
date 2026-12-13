@@ -1,6 +1,6 @@
 use crate::assets;
 use crate::{Result, anchor::Anchor};
-use image::{RgbImage, RgbaImage, imageops};
+use image::{GenericImageView, RgbImage, RgbaImage, imageops};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
@@ -8,6 +8,7 @@ const CELL: f32 = 70.18;
 const COLUMNS: u32 = 12;
 const RITUAL_ROWS: u32 = 10;
 const INVENTORY_ROWS: u32 = 5;
+const VENDOR_ROWS: u32 = 11;
 const W: usize = 16;
 const H: usize = 24;
 
@@ -73,8 +74,10 @@ pub struct Match<'a> {
 pub struct Reader {
     anchor: Anchor,
     inventory_corner: Anchor,
+    vendor_title: Anchor,
     items: Vec<Item>,
     refs: BTreeMap<(u32, u32), Vec<Reference>>,
+    unique_refs: BTreeMap<(u32, u32), Vec<Reference>>,
     shared_slot: Vec<Reference>,
 }
 
@@ -84,8 +87,10 @@ impl Reader {
             serde_json::from_slice::<Catalog>(assets::bytes("catalog/catalog.json")?)?.items;
         let anchor = Anchor::load("ui/favours-tribute-bar.png")?;
         let inventory_corner = Anchor::load("ui/inventory-grid-corner.png")?;
+        let vendor_title = Anchor::load("ui/unique-vendor-title.png")?;
 
         let mut refs = BTreeMap::<_, Vec<_>>::new();
+        let mut unique_refs = BTreeMap::<_, Vec<_>>::new();
         let mut shared_slot = Vec::new();
         for (id, item) in items.iter().enumerate() {
             let (w, h) = (item.width, item.height);
@@ -118,8 +123,21 @@ impl Reader {
             };
             for &(scale, dx, dy) in variants {
                 if let Some(reference) = Reference::new(id, &art, w, h, scale, (dx, dy)) {
+                    if item.kind == "unique" {
+                        unique_refs
+                            .entry((w, h))
+                            .or_default()
+                            .push(reference.clone());
+                    }
                     refs.entry((w, h)).or_default().push(reference);
                 }
+            }
+            // The vendor can show larger 2-by-3 art to the right of center.
+            if item.kind == "unique"
+                && (w, h) == (2, 3)
+                && let Some(reference) = Reference::new(id, &art, w, h, 1.06, (0.03, 0.))
+            {
+                unique_refs.entry((w, h)).or_default().push(reference);
             }
         }
         if refs.is_empty() {
@@ -128,8 +146,10 @@ impl Reader {
         Ok(Self {
             anchor,
             inventory_corner,
+            vendor_title,
             items,
             refs,
+            unique_refs,
             shared_slot,
         })
     }
@@ -167,9 +187,27 @@ impl Reader {
         Some(Grid(x - dx, y + dy, INVENTORY_ROWS))
     }
 
+    pub fn locate_unique_vendor(&self, frame: &RgbImage) -> Option<Grid> {
+        // shortcut: Match the English title. Add templates when localized fixtures are available.
+        let (dx, dy) = (317, 109);
+        let bounds = Grid(0, 0, VENDOR_ROWS).bounds();
+        let (x, y, _) = self.vendor_title.find(
+            frame,
+            dx..=frame.width().checked_sub(bounds.w)? + dx,
+            0..=frame.height().checked_sub(dy + bounds.h)?,
+            0.88,
+        )?;
+        Some(Grid(x - dx, y + dy, VENDOR_ROWS))
+    }
+
     pub fn scan(&self, frame: &RgbImage, grid: Grid) -> Vec<Match<'_>> {
         let rows = grid.2;
-        let occupied: [[bool; COLUMNS as usize]; RITUAL_ROWS as usize] = std::array::from_fn(|y| {
+        let refs_by_size = if rows == VENDOR_ROWS {
+            &self.unique_refs
+        } else {
+            &self.refs
+        };
+        let occupied: [[bool; COLUMNS as usize]; VENDOR_ROWS as usize] = std::array::from_fn(|y| {
             std::array::from_fn(|x| {
                 y < rows as usize && occupied(frame, grid.slot(x as u32, y as u32, 1, 1))
             })
@@ -177,7 +215,7 @@ impl Reader {
         let mut proposals = Vec::new();
         for y in 0..rows {
             for x in 0..COLUMNS {
-                for (&(w, h), refs) in &self.refs {
+                for (&(w, h), refs) in refs_by_size {
                     if (rows == RITUAL_ROWS && w > 2)
                         || x + w > COLUMNS
                         || y + h > rows
@@ -186,6 +224,17 @@ impl Reader {
                         continue;
                     }
                     let rect = grid.slot(x, y, w, h);
+                    if rows == VENDOR_ROWS
+                        && (!vendor_corner(frame, rect.x, rect.y, 40)
+                            || !vendor_corner(
+                                frame,
+                                rect.x + rect.w - 12,
+                                rect.y + rect.h - 12,
+                                24,
+                            ))
+                    {
+                        continue;
+                    }
                     let thresholds = if rows == INVENTORY_ROWS && w * h == 1 {
                         (0.75, 0.05)
                     } else if w * h == 1 {
@@ -194,7 +243,7 @@ impl Reader {
                         (0.75, 0.10)
                     };
                     if let Some(item) =
-                        self.match_art(frame, rect, refs, &[], thresholds, rows == INVENTORY_ROWS)
+                        self.match_art(frame, rect, refs, &[], thresholds, rows != RITUAL_ROWS)
                     {
                         proposals.push(item);
                     }
@@ -290,6 +339,17 @@ pub(crate) fn item_ground([red, green, blue]: [u8; 3]) -> bool {
         || green > 1.3 * red.max(blue) + 4.
 }
 
+fn vendor_corner(frame: &RgbImage, x: u32, y: u32, minimum: usize) -> bool {
+    imageops::crop_imm(frame, x, y, 12, 12)
+        .pixels()
+        .filter(|(_, _, pixel)| {
+            let [r, g, b] = pixel.0.map(u16::from);
+            r > 90 && 4 * r > 5 * g && 20 * g > 27 * b
+        })
+        .count()
+        >= minimum
+}
+
 fn occupied(frame: &RgbImage, r: Rect) -> bool {
     let (mut ground, mut bright, mut count) = (0, 0, 0);
     for y in (r.y + 6..r.y + r.h - 8).step_by(2) {
@@ -333,6 +393,7 @@ fn describe(img: &RgbImage) -> [Pixel; W * H] {
     pixels
 }
 
+#[derive(Clone)]
 struct Reference {
     id: usize,
     samples: Vec<(usize, Pixel)>,
@@ -365,8 +426,8 @@ impl Reference {
             (ah as f32 * scale).round().max(1.) as u32,
             imageops::FilterType::Triangle,
         );
-        let x = ((cw - art.width()) as f32 / 2. + shift.0 * cw as f32).round() as i64;
-        let y = ((ch - art.height()) as f32 / 2. + shift.1 * ch as f32).round() as i64;
+        let x = ((cw as f32 - art.width() as f32) / 2. + shift.0 * cw as f32).round() as i64;
+        let y = ((ch as f32 - art.height() as f32) / 2. + shift.1 * ch as f32).round() as i64;
         imageops::overlay(&mut canvas, &art, x, y);
         let rgba = imageops::resize(&canvas, W as u32, H as u32, imageops::FilterType::Triangle);
         let rgb = RgbImage::from_fn(W as u32, H as u32, |x, y| {
@@ -533,6 +594,53 @@ mod tests {
         for ignored in [grid.slot(4, 0, 8, 5), grid.slot(1, 0, 2, 2)] {
             assert!(matches.iter().all(|m| !m.rect.overlaps(ignored)));
         }
+    }
+
+    #[test]
+    fn detects_and_reads_the_unique_vendor() {
+        let reader = Reader::load().unwrap();
+        let vendor = image::load_from_memory(include_bytes!("../tests/fixtures/unique-vendor.png"))
+            .unwrap()
+            .into_rgb8();
+        let mut frame = RgbImage::new(1000, 1204);
+        imageops::replace(&mut frame, &vendor, 84, 246);
+        let grid = reader
+            .locate_unique_vendor(&frame)
+            .expect("Buy or Sell title");
+        assert_eq!(
+            grid.bounds(),
+            Rect {
+                x: 117,
+                y: 364,
+                w: 842,
+                h: 772
+            }
+        );
+        let matches = reader.scan(&frame, grid);
+        for (name, (x, y, w, h)) in [
+            ("The Empty Roar", (0, 0, 2, 4)),
+            ("Pillar of the Caged God", (2, 0, 2, 4)),
+            ("Atsak's Sight", (4, 0, 2, 2)),
+            ("Grip of Winter", (4, 2, 2, 2)),
+            ("The Empty Roar", (0, 4, 2, 4)),
+            ("Rampart Raptor", (2, 4, 2, 4)),
+            ("Redbeak", (0, 8, 2, 3)),
+            ("Feathered Fortress", (2, 8, 2, 3)),
+        ] {
+            assert!(
+                matches
+                    .iter()
+                    .any(|m| m.name == name && !m.ambiguous && m.rect == grid.slot(x, y, w, h)),
+                "Expected {name} at ({x}, {y}): {:?}",
+                matches
+                    .iter()
+                    .map(|m| (m.name, m.rect, m.score))
+                    .collect::<Vec<_>>()
+            );
+        }
+        assert_eq!(matches.len(), 8);
+        imageops::replace(&mut frame, &RgbImage::new(80, 32), 434, 255);
+        assert!(reader.locate_unique_vendor(&frame).is_none());
     }
 
     #[test]
