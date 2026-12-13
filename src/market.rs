@@ -82,7 +82,8 @@ struct Entry {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Line {
-    id: Option<String>,
+    // Exchange IDs are strings. Stash IDs can be numbers.
+    id: Option<serde_json::Value>,
     name: Option<String>,
     primary_value: Option<f64>,
     base_type: Option<String>,
@@ -317,7 +318,10 @@ impl Prices {
                 }
                 line.name.as_ref()
             } else {
-                line.id.as_ref().and_then(|id| names.get(id))
+                line.id
+                    .as_ref()
+                    .and_then(serde_json::Value::as_str)
+                    .and_then(|id| names.get(id))
             };
             if let (Some(name), Some(value)) = (name, line.primary_value) {
                 let value = value * div;
@@ -494,8 +498,8 @@ mod tests {
             )
             .unwrap();
         prices.add(serde_json::from_value(json!({"core":core,"lines":[
-            {"name":"Shield","baseType":"Shield","primaryValue":20,"listingCount":3},
-            {"name":"Shield","baseType":"Shield","primaryValue":10,"listingCount":10},
+            {"id":232,"name":"Shield","baseType":"Shield","primaryValue":20,"listingCount":3},
+            {"id":233,"name":"Shield","baseType":"Shield","primaryValue":10,"listingCount":10},
             {"name":"Shield","baseType":"Shield","primaryValue":99,"listingCount":100,"corrupted":true},
             {"name":"Shield","baseType":"Runeforged Shield","primaryValue":88,"listingCount":90}
         ]})).unwrap(), true, false).unwrap();
