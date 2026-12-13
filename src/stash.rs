@@ -6,6 +6,9 @@ use crate::{
 use image::{GrayImage, RgbImage, imageops};
 use serde::Deserialize;
 
+#[cfg(windows)]
+use crate::{anchor::Anchor, ocr::Ocr};
+
 #[derive(Clone, Copy, Deserialize)]
 struct Area {
     x: i32,
@@ -100,6 +103,8 @@ pub struct Reader {
     controller: Offset,
     tabs: Vec<Tab>,
     blank: [Tiles; 2],
+    #[cfg(windows)]
+    gems: (Anchor, Option<Ocr>),
 }
 
 pub struct Open<'a> {
@@ -164,17 +169,26 @@ impl Reader {
             controller: layout.controller_offset,
             tabs,
             blank: [controller?, keyboard?],
+            #[cfg(windows)]
+            gems: (
+                Anchor::load("ui/stash-gems-uncut.png")?,
+                Ocr::english().ok(),
+            ),
         })
     }
 
-    pub fn locate(&self, frame: &RgbImage) -> Option<Open<'_>> {
-        let shift = (frame.width() as i32 - 2560) / 2;
+    fn offsets(&self, width: u32) -> [(i32, i32); 3] {
+        let shift = (width as i32 - 2560) / 2;
         let controller = (
-            self.controller.x + if frame.width() < 2560 { 5 } else { shift },
+            self.controller.x + if width < 2560 { 5 } else { shift },
             self.controller.y,
         );
+        [(0, 0), controller, (0, 47)]
+    }
+
+    pub fn locate(&self, frame: &RgbImage) -> Option<Open<'_>> {
         let mut best = (0., None);
-        for offset in [(0, 0), controller, (0, 47)] {
+        for offset in self.offsets(frame.width()) {
             let Some(area) = self.area.place(offset, frame) else {
                 continue;
             };
@@ -219,15 +233,78 @@ impl Reader {
         }
         best.1
     }
+
+    #[cfg(windows)]
+    pub fn scan_gems<'a>(&self, frame: &RgbImage, art: &'a ritual::Reader) -> Option<Reading<'a>> {
+        let (anchor, ocr) = &self.gems;
+        let ocr = ocr.as_ref()?;
+        let (x, y, _) = self
+            .offsets(frame.width())
+            .into_iter()
+            .filter_map(|(dx, dy)| {
+                let x = (657 + dx).max(4) as u32;
+                let y = (193 + dy).max(4) as u32;
+                anchor.find(frame, x - 4..=x + 4, y - 4..=y + 4, 0.9)
+            })
+            .max_by(|a, b| a.2.total_cmp(&b.2))?;
+        let offset = (x as i32 - 657, y as i32 - 193);
+        let bounds = Area {
+            x: 40,
+            y: 256,
+            width: 768,
+            height: 744,
+        }
+        .place(offset, frame)?;
+        let strip = imageops::crop_imm(frame, bounds.x + 8, bounds.y, 112, bounds.h).to_image();
+        let strip = imageops::resize(&strip, 224, 2 * bounds.h, imageops::FilterType::Triangle);
+        let mut items = Vec::new();
+        for line in ocr.read(&strip).ok()? {
+            let mut words = line.text.split_whitespace();
+            if !words
+                .next()
+                .is_some_and(|word| word.eq_ignore_ascii_case("level"))
+            {
+                continue;
+            }
+            let Some(level) = words.next().and_then(|word| word.parse::<u8>().ok()) else {
+                continue;
+            };
+            if !(1..=20).contains(&level) {
+                continue;
+            }
+            let alternatives = ["Skill", "Spirit", "Support"]
+                .map(|kind| format!("Uncut {kind} Gem (Level {level})"));
+            // shortcut: Scan the first row below each visible level heading. Add grid detection for wrapped rows.
+            let y = bounds.y + (line.y / 2.).round() as u32 + 19;
+            if y + 64 > bounds.y + bounds.h {
+                continue;
+            }
+            for column in 0..12 {
+                let rect = Rect {
+                    x: bounds.x + column * 64,
+                    y,
+                    w: 64,
+                    h: 64,
+                };
+                if let Some(ground) = filled(frame, rect)
+                    && !covered(frame, rect, ground)
+                    && let Some(name) = art.stash_item(frame, rect, &alternatives)
+                {
+                    items.push((rect, name));
+                }
+            }
+        }
+        (!items.is_empty()).then_some(Reading { bounds, items })
+    }
 }
 
-impl Open<'_> {
+impl<'a> Open<'a> {
     #[cfg(test)]
     pub fn kind(&self) -> &str {
         &self.tab.spec.kind
     }
 
-    pub fn scan<'a>(&'a self, frame: &RgbImage, art: &'a ritual::Reader) -> Option<Reading<'a>> {
+    pub fn scan(&self, frame: &RgbImage, art: &'a ritual::Reader) -> Option<Reading<'a>> {
         let mut found = Vec::new();
         for slot in &self.tab.spec.slots {
             let Some(rect) = slot.area().place(self.offset, frame) else {
@@ -367,7 +444,9 @@ fn filled(frame: &RgbImage, r: Rect) -> Option<u8> {
             }
         }
     }
-    if bright * 20 <= w * h || ground.len() * 20 < ring {
+    // Dark icons need fewer bright pixels when most of the rim has item color.
+    let dark_icon = bright * 40 > w * h && ground.len() * 2 >= ring;
+    if !dark_icon && (bright * 20 <= w * h || ground.len() * 20 < ring) {
         return None;
     }
     ground.sort_unstable();
@@ -392,6 +471,80 @@ fn covered(frame: &RgbImage, r: Rect, usual: u8) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_dark_icons_in_orbs_and_abyss_tabs() {
+        let reader = Reader::load().unwrap();
+        let art = ritual::Reader::load().unwrap();
+        for (kind, screenshot, x, y, names) in [
+            (
+                "Orbs",
+                &include_bytes!("../tests/fixtures/stash-dark-orbs.png")[..],
+                578,
+                399,
+                ["Arcanist's Etcher", "Armourer's Scrap"],
+            ),
+            (
+                "Abyss",
+                &include_bytes!("../tests/fixtures/stash-dark-abyss.png")[..],
+                251,
+                541,
+                ["Gnawed Collarbone", "Gnawed Rib"],
+            ),
+        ] {
+            let tab = reader
+                .tabs
+                .iter()
+                .find(|tab| tab.spec.kind == kind)
+                .unwrap();
+            let open = Open {
+                tab,
+                offset: (0, 0),
+            };
+            let crop = image::load_from_memory(screenshot).unwrap().into_rgb8();
+            let mut frame = RgbImage::new(2560, 1440);
+            imageops::replace(&mut frame, &crop, x, y);
+            let reading = open.scan(&frame, &art).expect(kind);
+            assert_eq!(
+                reading.items.iter().map(|item| item.1).collect::<Vec<_>>(),
+                names
+            );
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn reads_uncut_gems_by_level_and_skips_cut_gems() {
+        let reader = Reader::load().unwrap();
+        let art = ritual::Reader::load().unwrap();
+        let mut frame = RgbImage::new(2560, 1440);
+        assert!(reader.scan_gems(&frame, &art).is_none());
+        let crop = image::load_from_memory(include_bytes!("../tests/fixtures/stash-gems.png"))
+            .unwrap()
+            .into_rgb8();
+        imageops::replace(&mut frame, &crop, 0, 165);
+        let reading = reader.scan_gems(&frame, &art).expect("Gem Stash tab");
+        let mut items = reading.items;
+        items.sort_unstable_by_key(|(rect, _)| (rect.y, rect.x));
+        assert_eq!(
+            items.iter().map(|item| item.1).collect::<Vec<_>>(),
+            [
+                "Uncut Spirit Gem (Level 13)",
+                "Uncut Spirit Gem (Level 13)",
+                "Uncut Skill Gem (Level 12)",
+                "Uncut Skill Gem (Level 12)",
+                "Uncut Skill Gem (Level 12)",
+                "Uncut Spirit Gem (Level 12)",
+                "Uncut Skill Gem (Level 10)",
+                "Uncut Spirit Gem (Level 10)",
+                "Uncut Skill Gem (Level 9)",
+                "Uncut Skill Gem (Level 9)",
+                "Uncut Skill Gem (Level 6)",
+                "Uncut Skill Gem (Level 5)",
+                "Uncut Skill Gem (Level 5)",
+            ]
+        );
+    }
 
     #[test]
     fn reads_filled_slots_in_orbs_guide() {
