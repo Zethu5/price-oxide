@@ -51,4 +51,11 @@ Check recent app activity and errors, with the newest entries first.
 - Use windowed or borderless mode. Expedition, Island Rumours, and tooltip pricing require Windows **English (United States)** text recognition.
 - Right-click the tray icon to refresh prices or exit.
 
+## Publish a release
+
+1. Increase the package version in `Cargo.toml` and `Cargo.lock`.
+2. Merge the version change into `main`.
+
+After a successful Windows build, GitHub Actions publishes `price-oxide.exe` under the new `v` tag. It does not replace an existing release.
+
 [MIT license](LICENSE). Game art belongs to Grinding Gear Games.
