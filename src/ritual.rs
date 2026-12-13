@@ -75,6 +75,7 @@ pub struct Reader {
     anchor: Anchor,
     inventory_corner: Anchor,
     vendor_title: Anchor,
+    corpse_title: (Anchor, Anchor),
     items: Vec<Item>,
     refs: BTreeMap<(u32, u32), Vec<Reference>>,
     unique_refs: BTreeMap<(u32, u32), Vec<Reference>>,
@@ -88,6 +89,10 @@ impl Reader {
         let anchor = Anchor::load("ui/favours-tribute-bar.png")?;
         let inventory_corner = Anchor::load("ui/inventory-grid-corner.png")?;
         let vendor_title = Anchor::load("ui/unique-vendor-title.png")?;
+        let corpse_title = (
+            Anchor::scaled("ui/corpse-title.png", 3)?,
+            Anchor::load("ui/corpse-title.png")?,
+        );
 
         let mut refs = BTreeMap::<_, Vec<_>>::new();
         let mut unique_refs = BTreeMap::<_, Vec<_>>::new();
@@ -147,6 +152,7 @@ impl Reader {
             anchor,
             inventory_corner,
             vendor_title,
+            corpse_title,
             items,
             refs,
             unique_refs,
@@ -198,6 +204,101 @@ impl Reader {
             0.88,
         )?;
         Some(Grid(x - dx, y + dy, VENDOR_ROWS))
+    }
+
+    pub fn scan_corpse(&self, frame: &RgbImage) -> Option<(Rect, Vec<(Rect, Option<&str>)>)> {
+        // shortcut: Use the English title and standard layout until other fixtures are available.
+        let (dx, dy, w, h) = (290, 17, 714, 550);
+        let right = frame.width().checked_sub(w)? + dx;
+        let bottom = frame.height().checked_sub(h)? + dy;
+        // Filter before decimation so the title does not depend on screen position modulo three.
+        let small = imageops::resize(
+            frame,
+            frame.width().div_ceil(3),
+            frame.height().div_ceil(3),
+            imageops::FilterType::Triangle,
+        );
+        let mut best = (0.90, None);
+        self.corpse_title.0.visit(
+            &small,
+            dx / 3..=right.div_ceil(3),
+            dy / 3..=bottom.div_ceil(3),
+            |x, y, score| {
+                if score >= 0.65
+                    && let Some((x, y, score)) = self.corpse_title.1.find(
+                        frame,
+                        dx.max((3 * x).saturating_sub(2))..=right.min(3 * x + 2),
+                        dy.max((3 * y).saturating_sub(2))..=bottom.min(3 * y + 2),
+                        best.0,
+                    )
+                {
+                    best = (
+                        score,
+                        Some(Rect {
+                            x: x - dx,
+                            y: y - dy,
+                            w,
+                            h,
+                        }),
+                    );
+                }
+            },
+        );
+        let bounds = best.1?;
+        let mut items = Vec::new();
+        let weapons = &[(1, 2), (1, 3), (1, 4), (2, 2), (2, 3), (2, 4)][..];
+        for (x, y, w, h, sizes) in [
+            (20, 106, 142, 282, weapons),
+            (572, 106, 142, 282, weapons),
+            (298, 91, 139, 140, &[(2, 2)]),
+            (298, 247, 139, 209, &[(2, 3)]),
+            (124, 405, 138, 140, &[(2, 2)]),
+            (470, 404, 139, 140, &[(2, 2)]),
+            (297, 474, 139, 71, &[(2, 1)]),
+            (193, 317, 71, 70, &[(1, 1)]),
+            (469, 317, 70, 70, &[(1, 1)]),
+            (469, 230, 70, 71, &[(1, 1)]),
+        ] {
+            let rect = Rect {
+                x: bounds.x + x,
+                y: bounds.y + y,
+                w,
+                h,
+            };
+            let ground = imageops::crop_imm(frame, rect.x + 6, rect.y + 6, w - 12, h - 12)
+                .pixels()
+                .filter(|(_, _, pixel)| item_ground(pixel.0))
+                .count();
+            if ground * 5 < ((w - 12) * (h - 12)) as usize {
+                continue;
+            }
+            let mut matches = sizes.iter().filter_map(|&(iw, ih)| {
+                let (aw, ah) = (
+                    (CELL * iw as f32).round() as u32,
+                    (CELL * ih as f32).round() as u32,
+                );
+                let art = Rect {
+                    x: rect.x + w / 2 - aw / 2,
+                    y: rect.y + h / 2 - ah / 2,
+                    w: aw,
+                    h: ah,
+                };
+                self.match_art(
+                    frame,
+                    art,
+                    self.unique_refs.get(&(iw, ih))?,
+                    &[],
+                    (0.75, 0.10),
+                    true,
+                )
+            });
+            let name = matches
+                .next()
+                .filter(|m| !m.ambiguous && matches.next().is_none())
+                .map(|m| m.name);
+            items.push((rect, name));
+        }
+        Some((bounds, items))
     }
 
     pub fn scan(&self, frame: &RgbImage, grid: Grid) -> Vec<Match<'_>> {
@@ -300,12 +401,13 @@ impl Reader {
         let mut next = best;
         let same = |a: usize, b: usize| {
             a == b
-                || group_shared_art
-                    && self
-                        .items
-                        .get(a)
-                        .zip(self.items.get(b))
-                        .is_some_and(|(a, b)| a.image == b.image)
+                || self
+                    .items
+                    .get(a)
+                    .zip(self.items.get(b))
+                    .is_some_and(|(a, b)| {
+                        a.name_en == b.name_en || group_shared_art && a.image == b.image
+                    })
         };
         for reference in refs {
             if !alternatives.is_empty() && !alternatives.contains(&self.items[reference.id].name_en)
@@ -326,7 +428,10 @@ impl Reader {
             name: &self.items[best.1].name_en,
             rect,
             ambiguous: group_shared_art
-                && refs.iter().any(|r| r.id != best.1 && same(r.id, best.1)),
+                && refs.iter().any(|r| {
+                    let (other, best) = (&self.items[r.id], &self.items[best.1]);
+                    other.image == best.image && other.name_en != best.name_en
+                }),
             score: best.0,
         })
     }
@@ -500,6 +605,74 @@ impl Reference {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn detects_the_corpse_at_its_live_screen_position() {
+        let reader = Reader::load().unwrap();
+        let panel = image::load_from_memory(include_bytes!("../tests/fixtures/corpse-live.png"))
+            .unwrap()
+            .into_rgb8();
+        let mut frame = RgbImage::new(2560, 1440);
+        imageops::replace(&mut frame, &panel, 450, 285);
+        let (bounds, items) = reader
+            .scan_corpse(&frame)
+            .expect("Corpse title in the live frame");
+        assert_eq!((bounds.x, bounds.y), (470, 302));
+        assert_eq!(items[0].1, Some("Seske's Spoon"));
+    }
+
+    #[test]
+    fn detects_and_reads_the_corpse() {
+        let reader = Reader::load().unwrap();
+        let frame = image::load_from_memory(include_bytes!("../tests/fixtures/corpse.png"))
+            .unwrap()
+            .into_rgb8();
+        let mut padded = RgbImage::new(900, 680);
+        for (x, y) in [(51, 61), (52, 62), (53, 63)] {
+            imageops::replace(&mut padded, &frame, x.into(), y.into());
+            let (bounds, items) = reader.scan_corpse(&padded).expect("Corpse title");
+            assert_eq!((bounds.x, bounds.y), (x, y));
+            assert_eq!(
+                items
+                    .iter()
+                    .map(|(r, _)| (r.x - x, r.y - y))
+                    .collect::<Vec<_>>(),
+                [
+                    (20, 106),
+                    (298, 91),
+                    (298, 247),
+                    (124, 405),
+                    (470, 404),
+                    (297, 474),
+                    (193, 317),
+                    (469, 317),
+                    (469, 230)
+                ],
+            );
+            assert_eq!(items[0].1, Some("Seske's Spoon"));
+        }
+        let item = reader
+            .items
+            .iter()
+            .find(|i| i.name_en == "Glowswarm")
+            .unwrap();
+        let icon = assets::image(&format!("catalog/{}", item.image))
+            .unwrap()
+            .into_rgba8();
+        let icon = imageops::resize(&icon, 70, 70, imageops::FilterType::Triangle);
+        let mut slot = RgbaImage::from_pixel(70, 70, image::Rgba([5, 5, 25, 255]));
+        imageops::overlay(&mut slot, &icon, 0, 0);
+        let slot = image::DynamicImage::ImageRgba8(slot).into_rgb8();
+        imageops::replace(&mut padded, &slot, 53 + 469, 63 + 317);
+        let (_, items) = reader.scan_corpse(&padded).unwrap();
+        assert!(
+            items
+                .iter()
+                .any(|(r, name)| r.x == 53 + 469 && r.y == 63 + 317 && *name == Some("Glowswarm"))
+        );
+        imageops::replace(&mut padded, &RgbImage::new(160, 40), 53 + 289, 63 + 16);
+        assert!(reader.scan_corpse(&padded).is_none());
+    }
 
     #[test]
     fn reads_inventory_currency() {

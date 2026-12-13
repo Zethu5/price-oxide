@@ -51,6 +51,7 @@ struct Label {
 enum PricePanel {
     Ritual,
     UniqueVendor,
+    Corpse,
     Stash,
     Gems,
     Expedition,
@@ -1185,6 +1186,19 @@ fn scan(
                     .collect::<Vec<_>>(),
                 PricePanel::Ritual,
             )
+        } else if let Some((bounds, items)) = (settings.stash && prices.is_some())
+            .then(|| reader.scan_corpse(&frame))
+            .flatten()
+            .filter(|(_, items)| !items.is_empty())
+        {
+            (
+                bounds,
+                items
+                    .into_iter()
+                    .map(|(rect, name)| (rect, name, 1))
+                    .collect(),
+                PricePanel::Corpse,
+            )
         } else if let Some((reading, panel)) = settings
             .stash
             .then(|| {
@@ -1276,6 +1290,7 @@ fn scan(
     let name = match panel {
         PricePanel::Ritual => "Ritual",
         PricePanel::UniqueVendor => "Unique Vendor",
+        PricePanel::Corpse => "Corpse",
         PricePanel::Stash => "Stash",
         PricePanel::Gems => "Gem Stash",
         PricePanel::Expedition => "Expedition",
@@ -1412,6 +1427,7 @@ fn overlay_labels_apply_the_cutoff_in_the_selected_currency() {
         PricePanel::Gems,
         PricePanel::Ritual,
         PricePanel::Inventory,
+        PricePanel::Corpse,
     ] {
         assert_eq!(
             labels(panel),

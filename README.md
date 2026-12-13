@@ -47,8 +47,10 @@ Check recent app activity and errors, with the newest entries first.
 ## In game
 
 - **Alt+F** toggles prices in your inventory, Ritual Favours, supported stash tabs, unique vendor offers, and Expedition remnants. It also shows Island Rumour ratings.
-- Enable **Stash and inventory** to scan unique items in the **Buy or Sell** panel.
-- Inventory prices apply to one item, not the full stack. A `?` can mark an icon shared by several items. The overlay skips equipped items and unknown icons.
+- Enable **Stash and inventory** to scan the **Corpse** panel and unique items in the **Buy or Sell** panel.
+- A `?` in the **Corpse** panel marks an item without a reliable price. Other equipment slots are not scanned.
+- The unique catalog includes the [PoE2DB unique index](https://poe2db.tw/us/Unique_item) and [Conquerors of Wraeclast uniques](https://poe2db.tw/us/Conquerors_of_Wraeclast_uniques). Prices come from poe.ninja.
+- Inventory prices apply to one item, not the full stack. A `?` can mark an icon shared by several items.
 - **Ctrl+Shift+F10** checks the price of a waystone or tablet under the pointer. Use the standard tooltip size.
 - In the Gem Stash tab, sort by **Gem Level**. The overlay prices uncut gems in the first row below each visible level heading.
 - Use windowed or borderless mode. Expedition, Island Rumours, the Gem Stash tab, and tooltip pricing require Windows **English (United States)** text recognition.
