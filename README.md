@@ -53,8 +53,8 @@ Check recent app activity and errors, with the newest entries first.
 
 ## Publish a release
 
-Each push to `main` starts a Windows build. If the build succeeds, GitHub Actions publishes `price-oxide.exe` as the latest release.
+Each push to `main` builds the next patch version, for example `v1.0.4` after `v1.0.3`. A successful build publishes `price-oxide.exe` as the latest release.
 
-The tag includes the Cargo version and the workflow run number, for example `v1.0.3-build.17`. No version change is necessary. A rerun does not replace an existing release.
+The workflow sets the Cargo version for the build without committing back to `main`. Reruns do not replace published releases.
 
 [MIT license](LICENSE). Game art belongs to Grinding Gear Games.
