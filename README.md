@@ -56,6 +56,8 @@ Check recent app activity and errors, with the newest entries first.
 
 Each push to `main` builds the next patch version, for example `v1.0.4` after `v1.0.3`. A successful build publishes `price-oxide.exe` as the latest release.
 
+Each release lists the commit titles since the previous version and links to the full changelog.
+
 The workflow sets the Cargo version for the build without committing back to `main`. Reruns do not replace published releases.
 
 [MIT license](LICENSE). Game art belongs to Grinding Gear Games.

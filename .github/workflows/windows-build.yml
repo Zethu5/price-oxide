@@ -83,4 +83,10 @@ jobs:
           RELEASE_TAG: ${{ steps.version.outputs.tag }}
         run: |
           $version = $env:RELEASE_TAG.Substring(1)
-          gh release create $env:RELEASE_TAG target/release/price-oxide.exe --target $env:GITHUB_SHA --title "Price Oxide $version" --generate-notes --latest
+          $previous = git describe --tags --first-parent --abbrev=0 --match 'v[0-9]*' --exclude '*-*' "$env:GITHUB_SHA^"
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot find the previous release tag.' }
+          $changes = git log --no-merges '--format=- %s (%h)' "$previous..$env:GITHUB_SHA"
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot read the commits for this release.' }
+          $compare = "$env:GITHUB_SERVER_URL/$env:GH_REPO/compare/$previous...$env:RELEASE_TAG"
+          $notes = @('## What changed', '') + @($changes) + @('', "**Full Changelog**: $compare")
+          $notes | gh release create $env:RELEASE_TAG target/release/price-oxide.exe --target $env:GITHUB_SHA --title "Price Oxide $version" --notes-file - --latest
