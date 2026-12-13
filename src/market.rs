@@ -28,6 +28,7 @@ const EXCHANGE: &[&str] = &[
     "UncutGems",
     "LineageSupportGems",
 ];
+const FORGEMARKS: &str = "Forgemarks";
 const UNIQUES: &[&str] = &[
     "UniqueArmours",
     "UniqueWeapons",
@@ -252,6 +253,14 @@ impl Prices {
                         )
                     })?;
             }
+        }
+        std::thread::sleep(Duration::from_secs(1));
+        if let Err(error) = prices.category(&agent, "exchange/current/overview", FORGEMARKS, false)
+        {
+            log::warn!(
+                "Cannot load Forgemark prices for {}: {error}",
+                prices.league
+            );
         }
         if prices.by_name.is_empty() {
             return Err(format!("No prices for {}", prices.league).into());

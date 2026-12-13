@@ -672,7 +672,7 @@ impl Window {
                 ui.columns(2, |cols| {
                     changed |= toggle(&mut cols[0], &mut s.expedition, "Expedition rewards");
                     changed |= toggle(&mut cols[0], &mut s.rumours, "Island Rumours");
-                    changed |= toggle(&mut cols[1], &mut s.stash, "Stash tabs");
+                    changed |= toggle(&mut cols[1], &mut s.stash, "Stash and inventory");
                     changed |= toggle(&mut cols[1], &mut s.ritual, "Ritual Favours");
                 });
             });
@@ -950,7 +950,7 @@ impl Window {
         section_row(ui, |cols| {
             let scanning = section(&mut cols[0], "Show prices in the game", |ui| {
                 ui.label(
-                    "1. Open Ritual Favours, a special stash tab, or an Expedition reward list.",
+                    "1. Open your inventory, a special stash tab, Ritual Favours, or an Expedition reward list.",
                 );
                 ui.label("2. Press Alt+F. For Ritual, move the pointer out of the grid.");
                 ui.label("3. Press Alt+F again to hide prices.");
@@ -960,8 +960,8 @@ impl Window {
                 );
             });
             let prices = section(&mut cols[1], "Read the price labels", |ui| {
-                ui.label("Ritual and stash prices are for one item. Expedition prices include the quantity.");
-                ui.label("<  Below the cutoff in Ritual or stash.");
+                ui.label("Expedition prices include the quantity. Other prices are for one item.");
+                ui.label("<  Below the price cutoff.");
                 ui.label("?  Recognized item with no price.");
                 caption(
                     ui,

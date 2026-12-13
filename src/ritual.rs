@@ -6,7 +6,8 @@ use std::collections::BTreeMap;
 
 const CELL: f32 = 70.18;
 const COLUMNS: u32 = 12;
-const ROWS: u32 = 10;
+const RITUAL_ROWS: u32 = 10;
+const INVENTORY_ROWS: u32 = 5;
 const W: usize = 16;
 const H: usize = 24;
 
@@ -28,7 +29,7 @@ impl Rect {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub struct Grid(u32, u32);
+pub struct Grid(u32, u32, u32);
 
 impl Grid {
     fn slot(self, x: u32, y: u32, w: u32, h: u32) -> Rect {
@@ -42,7 +43,7 @@ impl Grid {
     }
 
     pub fn bounds(self) -> Rect {
-        self.slot(0, 0, COLUMNS, ROWS)
+        self.slot(0, 0, COLUMNS, self.2)
     }
 }
 
@@ -65,11 +66,13 @@ struct Item {
 pub struct Match<'a> {
     pub name: &'a str,
     pub rect: Rect,
+    pub ambiguous: bool,
     score: f32,
 }
 
 pub struct Reader {
     anchor: Anchor,
+    inventory_corner: Anchor,
     items: Vec<Item>,
     refs: BTreeMap<(u32, u32), Vec<Reference>>,
     shared_slot: Vec<Reference>,
@@ -80,24 +83,25 @@ impl Reader {
         let items =
             serde_json::from_slice::<Catalog>(assets::bytes("catalog/catalog.json")?)?.items;
         let anchor = Anchor::load("ui/favours-tribute-bar.png")?;
+        let inventory_corner = Anchor::load("ui/inventory-grid-corner.png")?;
 
         let mut refs = BTreeMap::<_, Vec<_>>::new();
         let mut shared_slot = Vec::new();
         for (id, item) in items.iter().enumerate() {
             let (w, h) = (item.width, item.height);
-            let ritual_size = (1..=2).contains(&w) && (1..=4).contains(&h);
+            let grid_size = (1..=4).contains(&w) && (1..=4).contains(&h);
             let shared = matches!(
                 item.name_en.as_str(),
                 "Head of the King" | "Petition Splinter"
             );
-            if !ritual_size && !shared {
+            if !grid_size && !shared {
                 continue;
             }
             let art = assets::image(&format!("catalog/{}", item.image))?.into_rgba8();
             if shared && let Some(reference) = Reference::new(id, &art, 2, 1, 1., (0., 0.)) {
                 shared_slot.push(reference);
             }
-            if !ritual_size {
+            if !grid_size {
                 continue;
             }
             let variants: &[(f32, f32, f32)] = if item.id.starts_with("Omen_") {
@@ -123,6 +127,7 @@ impl Reader {
         }
         Ok(Self {
             anchor,
+            inventory_corner,
             items,
             refs,
             shared_slot,
@@ -133,7 +138,7 @@ impl Reader {
     pub fn locate(&self, frame: &RgbImage) -> Option<Grid> {
         let mut best = (0.70, None);
         for (top, dx, dy) in [(356, 30, 705), (411, 31, 706)] {
-            let edge = Grid(0, 0).bounds().w;
+            let edge = Grid(0, 0, RITUAL_ROWS).bounds().w;
             let Some(right) = frame.width().checked_sub(edge) else {
                 continue;
             };
@@ -143,33 +148,54 @@ impl Reader {
                 top + dy - 16..=top + dy + 16,
                 best.0,
             ) {
-                best = (score, Some(Grid(x - dx, y - dy)));
+                best = (score, Some(Grid(x - dx, y - dy, RITUAL_ROWS)));
             }
         }
         best.1
     }
 
+    pub fn locate_inventory(&self, frame: &RgbImage) -> Option<Grid> {
+        // shortcut: Scan the right-side layout. Add anchors for other layouts when fixtures exist.
+        let (dx, dy) = (810, 35);
+        let bounds = Grid(0, 0, INVENTORY_ROWS).bounds();
+        let (x, y, _) = self.inventory_corner.find(
+            frame,
+            dx.max(frame.width().saturating_sub(100))..=frame.width().checked_sub(52)?,
+            700..=frame.height().checked_sub(dy + bounds.h)?,
+            0.83,
+        )?;
+        Some(Grid(x - dx, y + dy, INVENTORY_ROWS))
+    }
+
     pub fn scan(&self, frame: &RgbImage, grid: Grid) -> Vec<Match<'_>> {
-        let occupied: [[bool; COLUMNS as usize]; ROWS as usize] = std::array::from_fn(|y| {
-            std::array::from_fn(|x| occupied(frame, grid.slot(x as u32, y as u32, 1, 1)))
+        let rows = grid.2;
+        let occupied: [[bool; COLUMNS as usize]; RITUAL_ROWS as usize] = std::array::from_fn(|y| {
+            std::array::from_fn(|x| {
+                y < rows as usize && occupied(frame, grid.slot(x as u32, y as u32, 1, 1))
+            })
         });
         let mut proposals = Vec::new();
-        for y in 0..ROWS {
+        for y in 0..rows {
             for x in 0..COLUMNS {
                 for (&(w, h), refs) in &self.refs {
-                    if x + w > COLUMNS
-                        || y + h > ROWS
+                    if (rows == RITUAL_ROWS && w > 2)
+                        || x + w > COLUMNS
+                        || y + h > rows
                         || !(y..y + h).all(|r| (x..x + w).all(|c| occupied[r as usize][c as usize]))
                     {
                         continue;
                     }
                     let rect = grid.slot(x, y, w, h);
-                    let thresholds = if w * h == 1 {
+                    let thresholds = if rows == INVENTORY_ROWS && w * h == 1 {
+                        (0.75, 0.05)
+                    } else if w * h == 1 {
                         (0.50, 0.04)
                     } else {
                         (0.75, 0.10)
                     };
-                    if let Some(item) = self.match_art(frame, rect, refs, &[], thresholds) {
+                    if let Some(item) =
+                        self.match_art(frame, rect, refs, &[], thresholds, rows == INVENTORY_ROWS)
+                    {
                         proposals.push(item);
                     }
                 }
@@ -201,7 +227,7 @@ impl Reader {
         } else {
             self.refs.get(&size)?
         };
-        self.match_art(frame, rect, refs, alternatives, (0.68, 0.07))
+        self.match_art(frame, rect, refs, alternatives, (0.68, 0.07), false)
             .map(|item| item.name)
     }
 
@@ -212,6 +238,7 @@ impl Reader {
         refs: &[Reference],
         alternatives: &[String],
         (min, lead): (f32, f32),
+        group_shared_art: bool,
     ) -> Option<Match<'_>> {
         let crop = imageops::crop_imm(frame, rect.x, rect.y, rect.w, rect.h).to_image();
         let seen = describe(&imageops::resize(
@@ -222,6 +249,15 @@ impl Reader {
         ));
         let mut best = (0., usize::MAX);
         let mut next = best;
+        let same = |a: usize, b: usize| {
+            a == b
+                || group_shared_art
+                    && self
+                        .items
+                        .get(a)
+                        .zip(self.items.get(b))
+                        .is_some_and(|(a, b)| a.image == b.image)
+        };
         for reference in refs {
             if !alternatives.is_empty() && !alternatives.contains(&self.items[reference.id].name_en)
             {
@@ -229,17 +265,19 @@ impl Reader {
             }
             let scored = (reference.score(&seen), reference.id);
             if scored.0 > best.0 {
-                if best.1 != scored.1 {
+                if !same(best.1, scored.1) {
                     next = best;
                 }
                 best = scored;
-            } else if scored.1 != best.1 && scored.0 > next.0 {
+            } else if !same(best.1, scored.1) && scored.0 > next.0 {
                 next = scored;
             }
         }
         (best.0 >= min && best.0 - next.0 >= lead).then(|| Match {
             name: &self.items[best.1].name_en,
             rect,
+            ambiguous: group_shared_art
+                && refs.iter().any(|r| r.id != best.1 && same(r.id, best.1)),
             score: best.0,
         })
     }
@@ -401,6 +439,101 @@ impl Reference {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_inventory_currency() {
+        let reader = Reader::load().unwrap();
+        let frame =
+            image::load_from_memory(include_bytes!("../tests/fixtures/inventory-currency.png"))
+                .unwrap()
+                .into_rgb8();
+        let mut padded = RgbImage::new(882, 372);
+        imageops::replace(&mut padded, &frame, 0, 0);
+        let grid = Grid(17, 20, INVENTORY_ROWS);
+        for (x, name) in [(2, "Crimson Iron"), (3, "Scarlet Hide")] {
+            let item = reader
+                .items
+                .iter()
+                .find(|item| item.name_en == name)
+                .unwrap();
+            let rect = grid.slot(x, 0, 1, 1);
+            let icon = assets::image(&format!("catalog/{}", item.image))
+                .unwrap()
+                .into_rgba8();
+            let icon = imageops::resize(&icon, rect.w, rect.h, imageops::FilterType::Triangle);
+            let mut slot = RgbaImage::from_pixel(rect.w, rect.h, image::Rgba([5, 5, 25, 255]));
+            imageops::overlay(&mut slot, &icon, 0, 0);
+            let slot = image::DynamicImage::ImageRgba8(slot).into_rgb8();
+            imageops::replace(&mut padded, &slot, rect.x.into(), rect.y.into());
+        }
+        let matches = reader.scan(&padded, grid);
+        for (x, y, name) in [
+            (0, 0, "Orb of Augmentation"),
+            (1, 0, "Exalted Orb"),
+            (0, 2, "Orb of Transmutation"),
+        ] {
+            assert!(
+                matches.iter().any(|m| m.rect == grid.slot(x, y, 1, 1)
+                    && m.ambiguous
+                    && m.name.ends_with(name)),
+                "Expected {name}"
+            );
+        }
+        for (x, y, name) in [
+            (0, 1, "Crimson Leather"),
+            (1, 1, "Crimson Silver"),
+            (0, 3, "Crimson Copper"),
+            (2, 0, "Crimson Iron"),
+            (3, 0, "Scarlet Hide"),
+        ] {
+            assert!(
+                matches
+                    .iter()
+                    .any(|m| m.rect == grid.slot(x, y, 1, 1) && !m.ambiguous && m.name == name),
+                "Expected {name}; got {:?}",
+                matches.iter().map(|m| (m.name, m.rect)).collect::<Vec<_>>()
+            );
+        }
+    }
+
+    #[test]
+    fn detects_and_reads_the_inventory_grid() {
+        let reader = Reader::load().unwrap();
+        let fixture = image::load_from_memory(include_bytes!("../tests/fixtures/inventory.png"))
+            .unwrap()
+            .into_rgb8();
+        let mut frame = RgbImage::new(2560, 1440);
+        assert!(reader.locate_inventory(&frame).is_none());
+        imageops::replace(&mut frame, &fixture, 1678, 815);
+        let grid = reader.locate_inventory(&frame).expect("Inventory corner");
+        assert_eq!(
+            grid.bounds(),
+            Rect {
+                x: 1695,
+                y: 858,
+                w: 842,
+                h: 351
+            }
+        );
+        let matches = reader.scan(&frame, grid);
+        for (name, x, y, w, h) in [
+            ("Lesser Storm Rune", 0, 0, 1, 1),
+            ("Artificer's Orb", 0, 3, 1, 1),
+            ("Blacksmith's Whetstone", 3, 3, 1, 1),
+            ("Scroll of Wisdom", 0, 4, 1, 1),
+            ("Crown of Thorns", 1, 3, 2, 2),
+        ] {
+            assert!(
+                matches
+                    .iter()
+                    .any(|m| m.name == name && m.rect == grid.slot(x, y, w, h)),
+                "Expected {name}"
+            );
+        }
+        for ignored in [grid.slot(4, 0, 8, 5), grid.slot(1, 0, 2, 2)] {
+            assert!(matches.iter().all(|m| !m.rect.overlaps(ignored)));
+        }
+    }
 
     #[test]
     fn detects_and_reads_the_ritual_guide_frame() {

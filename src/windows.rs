@@ -53,6 +53,7 @@ enum PricePanel {
     Stash,
     Gems,
     Expedition,
+    Inventory,
 }
 
 fn rgb(r: u8, g: u8, b: u8) -> COLORREF {
@@ -1155,8 +1156,19 @@ fn scan(
         right: origin.x + px(bounds.x + bounds.w),
         bottom: origin.y + px(bounds.y + bounds.h),
     };
+    let mut inventory = (settings.stash && prices.is_some())
+        .then(|| {
+            let grid = reader.locate_inventory(&frame)?;
+            let items: Vec<_> = reader
+                .scan(&frame, grid)
+                .into_iter()
+                .map(|m| (m.rect, (!m.ambiguous).then_some(m.name), 1))
+                .collect();
+            (!items.is_empty()).then_some((grid.bounds(), items, PricePanel::Inventory))
+        })
+        .flatten();
     let rewards;
-    let (bounds, matches, panel) =
+    let (mut bounds, matches, panel) =
         if let Some(grid) = settings.ritual.then(|| reader.locate(&frame)).flatten() {
             let bounds = grid.bounds();
             // shortcut: Hide labels on hover. Port tooltip bounds detection for partial display.
@@ -1168,7 +1180,7 @@ fn scan(
                 reader
                     .scan(&frame, grid)
                     .into_iter()
-                    .map(|m| (m.rect, m.name, 1))
+                    .map(|m| (m.rect, Some(m.name), 1))
                     .collect::<Vec<_>>(),
                 PricePanel::Ritual,
             )
@@ -1192,7 +1204,7 @@ fn scan(
                 reading
                     .items
                     .into_iter()
-                    .map(|(rect, name)| (rect, name, 1))
+                    .map(|(rect, name)| (rect, Some(name), 1))
                     .collect(),
                 panel,
             )
@@ -1205,13 +1217,13 @@ fn scan(
                 panel.label_bounds(),
                 rewards
                     .iter()
-                    .map(|row| (row.rect, row.name.as_str(), row.count))
+                    .map(|row| (row.rect, Some(row.name.as_str()), row.count))
                     .collect(),
                 PricePanel::Expedition,
             )
-        } else {
-            let (reader, ratings) = rumours?;
-            let panel = reader.locate(&frame)?;
+        } else if let Some((reader, ratings, panel)) =
+            rumours.and_then(|(r, ratings)| r.locate(&frame).map(|panel| (r, ratings, panel)))
+        {
             let bounds = panel.bounds();
             let labels = reader
                 .scan(&frame, &panel, ratings)
@@ -1226,25 +1238,39 @@ fn scan(
                 })
                 .collect();
             return render(hwnd, game, place(bounds), labels).then_some("Island Rumours");
+        } else {
+            inventory.take()?
         };
-    let screen = place(bounds);
+    let prices = prices?;
     if unsafe { GetForegroundWindow() } != game
-        || (panel == PricePanel::Ritual && pointer_in(screen))
+        || (panel == PricePanel::Ritual && pointer_in(place(bounds)))
     {
         return None;
     }
-    let labels = price_labels(matches, bounds, px, panel, prices?, settings);
+    if let Some((bag, _, _)) = &inventory {
+        let right = (bounds.x + bounds.w).max(bag.x + bag.w);
+        let bottom = (bounds.y + bounds.h).max(bag.y + bag.h);
+        bounds.x = bounds.x.min(bag.x);
+        bounds.y = bounds.y.min(bag.y);
+        bounds.w = right - bounds.x;
+        bounds.h = bottom - bounds.y;
+    }
+    let mut labels = price_labels(matches, bounds, px, panel, prices, settings);
+    if let Some((_, items, panel)) = inventory {
+        labels.extend(price_labels(items, bounds, px, panel, prices, settings));
+    }
     let name = match panel {
         PricePanel::Ritual => "Ritual",
         PricePanel::Stash => "Stash",
         PricePanel::Gems => "Gem Stash",
         PricePanel::Expedition => "Expedition",
+        PricePanel::Inventory => "Inventory",
     };
-    render(hwnd, game, screen, labels).then_some(name)
+    render(hwnd, game, place(bounds), labels).then_some(name)
 }
 
 fn price_labels(
-    matches: Vec<(Rect, &str, u16)>,
+    matches: Vec<(Rect, Option<&str>, u16)>,
     bounds: Rect,
     px: impl Fn(u32) -> i32,
     panel: PricePanel,
@@ -1256,12 +1282,15 @@ fn price_labels(
     let priced: Vec<_> = matches
         .into_iter()
         .filter_map(|(rect, name, count)| {
-            let price = if expedition {
-                book.match_text(name)
-            } else {
-                book.by_name.get(name).copied()
-            }
-            .map(|value| value * f64::from(count));
+            let price = name
+                .and_then(|name| {
+                    if expedition {
+                        book.match_text(name)
+                    } else {
+                        book.by_name.get(name).copied()
+                    }
+                })
+                .map(|value| value * f64::from(count));
             if expedition && price.is_none_or(|value| value < floor) {
                 return None;
             }
@@ -1339,7 +1368,12 @@ fn overlay_labels_apply_the_cutoff_in_the_selected_currency() {
     };
     let labels = |panel| {
         price_labels(
-            vec![(rect, "Below", 1), (rect, "At", 1), (rect, "Above", 1)],
+            vec![
+                (rect, Some("Below"), 1),
+                (rect, Some("At"), 1),
+                (rect, Some("Above"), 1),
+                (rect, None, 1),
+            ],
             rect,
             |n| n as i32,
             panel,
@@ -1358,8 +1392,16 @@ fn overlay_labels_apply_the_cutoff_in_the_selected_currency() {
         })
         .collect::<Vec<_>>()
     };
-    for panel in [PricePanel::Stash, PricePanel::Gems, PricePanel::Ritual] {
-        assert_eq!(labels(panel), ["<", "4 Orb of Alchemy", "6 Orb of Alchemy"]);
+    for panel in [
+        PricePanel::Stash,
+        PricePanel::Gems,
+        PricePanel::Ritual,
+        PricePanel::Inventory,
+    ] {
+        assert_eq!(
+            labels(panel),
+            ["<", "4 Orb of Alchemy", "6 Orb of Alchemy", "?"]
+        );
     }
     assert_eq!(
         labels(PricePanel::Expedition),

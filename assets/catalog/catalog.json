@@ -1394,6 +1394,54 @@
       "maxStackSize": 10
     },
     {
+      "id": "Crimson_Copper",
+      "nameEn": "Crimson Copper",
+      "nameKo": "",
+      "kind": "currency",
+      "image": "images/9e43d374ecfc9344d12065b4.png",
+      "width": 1,
+      "height": 1,
+      "source": "https://poe.ninja/poe2/api/economy/exchange/current/overview?league=Conquerors%20of%20Wraeclast&type=Forgemarks",
+      "imageSource": "https://assets.poe.ninja/poe2/items/stackablecurrency/crimsoncopper.webp",
+      "maxStackSize": 20
+    },
+    {
+      "id": "Crimson_Iron",
+      "nameEn": "Crimson Iron",
+      "nameKo": "",
+      "kind": "currency",
+      "image": "images/50107a8cad053a0abf3f0329.png",
+      "width": 1,
+      "height": 1,
+      "source": "https://poe.ninja/poe2/api/economy/exchange/current/overview?league=Conquerors%20of%20Wraeclast&type=Forgemarks",
+      "imageSource": "https://assets.poe.ninja/poe2/items/stackablecurrency/crimsoniron.webp",
+      "maxStackSize": 20
+    },
+    {
+      "id": "Crimson_Leather",
+      "nameEn": "Crimson Leather",
+      "nameKo": "",
+      "kind": "currency",
+      "image": "images/bb68e247866132b264e960ef.png",
+      "width": 1,
+      "height": 1,
+      "source": "https://poe.ninja/poe2/api/economy/exchange/current/overview?league=Conquerors%20of%20Wraeclast&type=Forgemarks",
+      "imageSource": "https://assets.poe.ninja/poe2/items/stackablecurrency/crimsonleather.webp",
+      "maxStackSize": 20
+    },
+    {
+      "id": "Crimson_Silver",
+      "nameEn": "Crimson Silver",
+      "nameKo": "",
+      "kind": "currency",
+      "image": "images/56b2e74a93569fb27b378171.png",
+      "width": 1,
+      "height": 1,
+      "source": "https://poe.ninja/poe2/api/economy/exchange/current/overview?league=Conquerors%20of%20Wraeclast&type=Forgemarks",
+      "imageSource": "https://assets.poe.ninja/poe2/items/stackablecurrency/crimsonsilver.webp",
+      "maxStackSize": 20
+    },
+    {
       "id": "Cryptic_Key",
       "nameEn": "Cryptic Key",
       "nameKo": "",
@@ -7255,6 +7303,18 @@
       "imageSource": "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvQ3VycmVuY3kvUnVuZXMvTmV3UnVuZTIiLCJzY2FsZSI6MSwicmVhbG0iOiJwb2UyIn1d/7c3f68cf1c/NewRune2.png",
       "art": "2DItems/Currency/Runes/NewRune2",
       "maxStackSize": 10
+    },
+    {
+      "id": "Scarlet_Hide",
+      "nameEn": "Scarlet Hide",
+      "nameKo": "",
+      "kind": "currency",
+      "image": "images/1cd503d46a82f85f42ac70d0.png",
+      "width": 1,
+      "height": 1,
+      "source": "https://poe.ninja/poe2/api/economy/exchange/current/overview?league=Conquerors%20of%20Wraeclast&type=Forgemarks",
+      "imageSource": "https://assets.poe.ninja/poe2/items/stackablecurrency/scarlethide.webp",
+      "maxStackSize": 20
     },
     {
       "id": "Scroll_of_Wisdom",
