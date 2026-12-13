@@ -731,6 +731,61 @@ mod tests {
     }
 
     #[test]
+    fn reads_forgemark_and_bloodmark_currency() {
+        let reader = Reader::load().unwrap();
+        let grid = Grid(0, 0, INVENTORY_ROWS);
+        let bounds = grid.bounds();
+        let mut frame = RgbImage::new(bounds.w, bounds.h);
+        let vermilion =
+            image::load_from_memory(include_bytes!("../tests/fixtures/vermilion-gold.png"))
+                .unwrap()
+                .into_rgb8();
+        imageops::replace(&mut frame, &vermilion, 0, 0);
+        let names = [
+            "Vermilion Gold",
+            "Auric Gold",
+            "Eternal Gold",
+            "Sanguine Iron",
+            "Sovereign Iron",
+            "Incurable Hide",
+            "Undying Hide",
+            "Raw Bloodstone",
+            "Bloodvial of Komaki",
+            "Bloodvial of Eldra",
+            "Bloodvial of Rithva",
+            "Bloodvial of Sevira",
+            "Bloodstone of Sevira",
+        ];
+        let slot = |i| grid.slot(i % COLUMNS, i / COLUMNS, 1, 1);
+        for (i, name) in names.iter().enumerate().skip(1) {
+            let item = reader
+                .items
+                .iter()
+                .find(|item| item.name_en == *name)
+                .unwrap();
+            let rect = slot(i as u32);
+            let icon = assets::image(&format!("catalog/{}", item.image))
+                .unwrap()
+                .into_rgba8();
+            let icon = imageops::resize(&icon, rect.w, rect.h, imageops::FilterType::Triangle);
+            let mut background =
+                RgbaImage::from_pixel(rect.w, rect.h, image::Rgba([5, 5, 25, 255]));
+            imageops::overlay(&mut background, &icon, 0, 0);
+            let cell = image::DynamicImage::ImageRgba8(background).into_rgb8();
+            imageops::replace(&mut frame, &cell, rect.x.into(), rect.y.into());
+        }
+        let matches = reader.scan(&frame, grid);
+        for (i, name) in names.iter().enumerate() {
+            assert!(
+                matches
+                    .iter()
+                    .any(|m| m.rect == slot(i as u32) && !m.ambiguous && m.name == *name),
+                "Expected {name} at inventory slot {i}"
+            );
+        }
+    }
+
+    #[test]
     fn detects_and_reads_the_inventory_grid() {
         let reader = Reader::load().unwrap();
         let fixture = image::load_from_memory(include_bytes!("../tests/fixtures/inventory.png"))

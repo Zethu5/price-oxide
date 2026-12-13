@@ -796,6 +796,19 @@
       "maxStackSize": 10
     },
     {
+      "id": "Auric_Gold",
+      "nameEn": "Auric Gold",
+      "nameKo": "",
+      "kind": "currency",
+      "image": "images/f9bcbc1a0d0ab3c344a893f1.png",
+      "width": 1,
+      "height": 1,
+      "source": "https://www.pathofexile.com/api/trade2/data/static (Forgemarks & Bloodmarks)",
+      "imageSource": "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvQ3VycmVuY3kvQ29ucXVlcm9yc29mV3JhZWNsYXN0L1JlZmluZWRWZXJtaWxpb25Hb2xkIiwic2NhbGUiOjEsInJlYWxtIjoicG9lMiJ9XQ/09fd662c70/RefinedVermilionGold.png",
+      "art": "2DItems/Currency/ConquerorsofWraeclast/RefinedVermilionGold",
+      "maxStackSize": 20
+    },
+    {
       "id": "Azmeri_Reliquary_Key",
       "nameEn": "Azmeri Reliquary Key",
       "nameKo": "",
@@ -885,6 +898,71 @@
       "imageSource": "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvQ3VycmVuY3kvRXhwZWRpdGlvbjIvQXJjYW5lRmx1eEZpcmUiLCJzY2FsZSI6MSwicmVhbG0iOiJwb2UyIn1d/5894d96668/ArcaneFluxFire.png",
       "art": "2DItems/Currency/Expedition2/ArcaneFluxFire",
       "maxStackSize": null
+    },
+    {
+      "id": "Bloodstone_of_Sevira",
+      "nameEn": "Bloodstone of Sevira",
+      "nameKo": "",
+      "kind": "currency",
+      "image": "images/36a1f87a2986729bf7007ade.png",
+      "width": 1,
+      "height": 1,
+      "source": "https://www.pathofexile.com/api/trade2/data/static (Forgemarks & Bloodmarks)",
+      "imageSource": "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvQ3VycmVuY3kvQ29ucXVlcm9yc29mV3JhZWNsYXN0L1ZhbXBpcmVCb3NzQmxvb2RWaWFsMiIsInNjYWxlIjoxLCJyZWFsbSI6InBvZTIifV0/74190aad3b/VampireBossBloodVial2.png",
+      "art": "2DItems/Currency/ConquerorsofWraeclast/VampireBossBloodVial2",
+      "maxStackSize": 20
+    },
+    {
+      "id": "Bloodvial_of_Eldra",
+      "nameEn": "Bloodvial of Eldra",
+      "nameKo": "",
+      "kind": "currency",
+      "image": "images/39099e8fc4616ba06925f283.png",
+      "width": 1,
+      "height": 1,
+      "source": "https://www.pathofexile.com/api/trade2/data/static (Forgemarks & Bloodmarks)",
+      "imageSource": "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvQ3VycmVuY3kvQ29ucXVlcm9yc29mV3JhZWNsYXN0L0V6b215dGVCb3NzQmxvb2RWaWFsIiwic2NhbGUiOjEsInJlYWxtIjoicG9lMiJ9XQ/3e60aa1a98/EzomyteBossBloodVial.png",
+      "art": "2DItems/Currency/ConquerorsofWraeclast/EzomyteBossBloodVial",
+      "maxStackSize": 20
+    },
+    {
+      "id": "Bloodvial_of_Komaki",
+      "nameEn": "Bloodvial of Komaki",
+      "nameKo": "",
+      "kind": "currency",
+      "image": "images/990ce517c3da6999a4d82438.png",
+      "width": 1,
+      "height": 1,
+      "source": "https://www.pathofexile.com/api/trade2/data/static (Forgemarks & Bloodmarks)",
+      "imageSource": "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvQ3VycmVuY3kvQ29ucXVlcm9yc29mV3JhZWNsYXN0L0thcnVpQm9zc0Jsb29kVmlhbCIsInNjYWxlIjoxLCJyZWFsbSI6InBvZTIifV0/c806420aa9/KaruiBossBloodVial.png",
+      "art": "2DItems/Currency/ConquerorsofWraeclast/KaruiBossBloodVial",
+      "maxStackSize": 20
+    },
+    {
+      "id": "Bloodvial_of_Rithva",
+      "nameEn": "Bloodvial of Rithva",
+      "nameKo": "",
+      "kind": "currency",
+      "image": "images/cc7bb7e459fdcdb68114140c.png",
+      "width": 1,
+      "height": 1,
+      "source": "https://www.pathofexile.com/api/trade2/data/static (Forgemarks & Bloodmarks)",
+      "imageSource": "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvQ3VycmVuY3kvQ29ucXVlcm9yc29mV3JhZWNsYXN0L01hcmFrZXRoQm9zc0Jsb29kVmlhbCIsInNjYWxlIjoxLCJyZWFsbSI6InBvZTIifV0/876a79416d/MarakethBossBloodVial.png",
+      "art": "2DItems/Currency/ConquerorsofWraeclast/MarakethBossBloodVial",
+      "maxStackSize": 20
+    },
+    {
+      "id": "Bloodvial_of_Sevira",
+      "nameEn": "Bloodvial of Sevira",
+      "nameKo": "",
+      "kind": "currency",
+      "image": "images/9244ac6c9059996e32105f2c.png",
+      "width": 1,
+      "height": 1,
+      "source": "https://www.pathofexile.com/api/trade2/data/static (Forgemarks & Bloodmarks)",
+      "imageSource": "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvQ3VycmVuY3kvQ29ucXVlcm9yc29mV3JhZWNsYXN0L1ZhbXBpcmVCb3NzQmxvb2RWaWFsMSIsInNjYWxlIjoxLCJyZWFsbSI6InBvZTIifV0/3402112887/VampireBossBloodVial1.png",
+      "art": "2DItems/Currency/ConquerorsofWraeclast/VampireBossBloodVial1",
+      "maxStackSize": 20
     },
     {
       "id": "Boar_Idol",
@@ -2051,6 +2129,19 @@
       "imageSource": "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvQ3VycmVuY3kvU291bENvcmVzL05ld1NvdWxDb3JlVGltZVNsb3ciLCJzY2FsZSI6MSwicmVhbG0iOiJwb2UyIn1d/c32a5b3a47/NewSoulCoreTimeSlow.png",
       "art": "2DItems/Currency/SoulCores/NewSoulCoreTimeSlow",
       "maxStackSize": 10
+    },
+    {
+      "id": "Eternal_Gold",
+      "nameEn": "Eternal Gold",
+      "nameKo": "",
+      "kind": "currency",
+      "image": "images/536021b63ed38fb81d15b6eb.png",
+      "width": 1,
+      "height": 1,
+      "source": "https://www.pathofexile.com/api/trade2/data/static (Forgemarks & Bloodmarks)",
+      "imageSource": "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvQ3VycmVuY3kvQ29ucXVlcm9yc29mV3JhZWNsYXN0L1BlcmZlY3RWZXJtaWxpb25Hb2xkIiwic2NhbGUiOjEsInJlYWxtIjoicG9lMiJ9XQ/7d6fd59d76/PerfectVermilionGold.png",
+      "art": "2DItems/Currency/ConquerorsofWraeclast/PerfectVermilionGold",
+      "maxStackSize": 20
     },
     {
       "id": "Exalted_Orb",
@@ -3260,6 +3351,19 @@
       "imageSource": "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvQ3VycmVuY3kvVG9ybWVudGVkU3Bpcml0U29ja2V0YWJsZXMvUml0dWFsQ29ycnVwdGVkSWRvbDEiLCJzY2FsZSI6MSwicmVhbG0iOiJwb2UyIn1d/cac5e993bc/RitualCorruptedIdol1.png",
       "art": "2DItems/Currency/TormentedSpiritSocketables/RitualCorruptedIdol1",
       "maxStackSize": 10
+    },
+    {
+      "id": "Incurable_Hide",
+      "nameEn": "Incurable Hide",
+      "nameKo": "",
+      "kind": "currency",
+      "image": "images/3837756a25846b072bd72cfc.png",
+      "width": 1,
+      "height": 1,
+      "source": "https://www.pathofexile.com/api/trade2/data/static (Forgemarks & Bloodmarks)",
+      "imageSource": "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvQ3VycmVuY3kvQ29ucXVlcm9yc29mV3JhZWNsYXN0L1JlZmluZWRTY2FybGV0SGlkZSIsInNjYWxlIjoxLCJyZWFsbSI6InBvZTIifV0/f1448df906/RefinedScarletHide.png",
+      "art": "2DItems/Currency/ConquerorsofWraeclast/RefinedScarletHide",
+      "maxStackSize": 20
     },
     {
       "id": "Inspiration_Rune",
@@ -6746,6 +6850,19 @@
       "maxStackSize": 10
     },
     {
+      "id": "Raw_Bloodstone",
+      "nameEn": "Raw Bloodstone",
+      "nameKo": "",
+      "kind": "currency",
+      "image": "images/1eba1032674aff26bbcfbc78.png",
+      "width": 1,
+      "height": 1,
+      "source": "https://www.pathofexile.com/api/trade2/data/static (Forgemarks & Bloodmarks)",
+      "imageSource": "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvQ3VycmVuY3kvQ29ucXVlcm9yc29mV3JhZWNsYXN0L1Jhd0Jsb29kc3RvbmUiLCJzY2FsZSI6MSwicmVhbG0iOiJwb2UyIn1d/95008eae0a/RawBloodstone.png",
+      "art": "2DItems/Currency/ConquerorsofWraeclast/RawBloodstone",
+      "maxStackSize": 20
+    },
+    {
       "id": "Reaver_Catalyst",
       "nameEn": "Reaver Catalyst",
       "nameKo": "",
@@ -7266,6 +7383,19 @@
       "maxStackSize": 1
     },
     {
+      "id": "Sanguine_Iron",
+      "nameEn": "Sanguine Iron",
+      "nameKo": "",
+      "kind": "currency",
+      "image": "images/87af51f6585e148b6fca8365.png",
+      "width": 1,
+      "height": 1,
+      "source": "https://www.pathofexile.com/api/trade2/data/static (Forgemarks & Bloodmarks)",
+      "imageSource": "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvQ3VycmVuY3kvQ29ucXVlcm9yc29mV3JhZWNsYXN0L1JlZmluZWRDcmltc29uSXJvbiIsInNjYWxlIjoxLCJyZWFsbSI6InBvZTIifV0/a64655b8d9/RefinedCrimsonIron.png",
+      "art": "2DItems/Currency/ConquerorsofWraeclast/RefinedCrimsonIron",
+      "maxStackSize": 20
+    },
+    {
       "id": "Saqawals_Rune_of_Erosion",
       "nameEn": "Saqawal's Rune of Erosion",
       "nameKo": "사카왈의 침식의 룬",
@@ -7666,6 +7796,19 @@
       "imageSource": "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvQ3VycmVuY3kvRXhwZWRpdGlvbjIvQWxsb3kxIiwic2NhbGUiOjEsInJlYWxtIjoicG9lMiJ9XQ/34231c4ea8/Alloy1.png",
       "art": "2DItems/Currency/Expedition2/Alloy1",
       "maxStackSize": 10
+    },
+    {
+      "id": "Sovereign_Iron",
+      "nameEn": "Sovereign Iron",
+      "nameKo": "",
+      "kind": "currency",
+      "image": "images/91af8529cb6609bacaf49cab.png",
+      "width": 1,
+      "height": 1,
+      "source": "https://www.pathofexile.com/api/trade2/data/static (Forgemarks & Bloodmarks)",
+      "imageSource": "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvQ3VycmVuY3kvQ29ucXVlcm9yc29mV3JhZWNsYXN0L1BlcmZlY3RDcmltc29uSXJvbiIsInNjYWxlIjoxLCJyZWFsbSI6InBvZTIifV0/a552191766/PerfectCrimsonIron.png",
+      "art": "2DItems/Currency/ConquerorsofWraeclast/PerfectCrimsonIron",
+      "maxStackSize": 20
     },
     {
       "id": "Stag_Idol",
@@ -9059,6 +9202,19 @@
       "maxStackSize": null
     },
     {
+      "id": "Undying_Hide",
+      "nameEn": "Undying Hide",
+      "nameKo": "",
+      "kind": "currency",
+      "image": "images/b9c156fabb0d589b212501e9.png",
+      "width": 1,
+      "height": 1,
+      "source": "https://www.pathofexile.com/api/trade2/data/static (Forgemarks & Bloodmarks)",
+      "imageSource": "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvQ3VycmVuY3kvQ29ucXVlcm9yc29mV3JhZWNsYXN0L1BlcmZlY3RTY2FybGV0SGlkZSIsInNjYWxlIjoxLCJyZWFsbSI6InBvZTIifV0/e9881fff5b/PerfectScarletHide.png",
+      "art": "2DItems/Currency/ConquerorsofWraeclast/PerfectScarletHide",
+      "maxStackSize": 20
+    },
+    {
       "id": "Uromotis_Soul_Core_of_Attenuation",
       "nameEn": "Uromoti's Soul Core of Attenuation",
       "nameKo": "우로모티의 감쇠의 영혼 핵",
@@ -9252,6 +9408,19 @@
       "imageSource": "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvQ3VycmVuY3kvRXhwZWRpdGlvbjIvUmVmaW5lZFZlcmlzaXVtIiwic2NhbGUiOjEsInJlYWxtIjoicG9lMiJ9XQ/35616acb9f/RefinedVerisium.png",
       "art": "2DItems/Currency/Expedition2/RefinedVerisium",
       "maxStackSize": null
+    },
+    {
+      "id": "Vermilion_Gold",
+      "nameEn": "Vermilion Gold",
+      "nameKo": "",
+      "kind": "currency",
+      "image": "images/547887cc152b9f5e5424fe50.png",
+      "width": 1,
+      "height": 1,
+      "source": "https://www.pathofexile.com/api/trade2/data/static (Forgemarks & Bloodmarks)",
+      "imageSource": "https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvQ3VycmVuY3kvQ29ucXVlcm9yc29mV3JhZWNsYXN0L1Zlcm1pbGlvbkdvbGQiLCJzY2FsZSI6MSwicmVhbG0iOiJwb2UyIn1d/8cf864d795/VermilionGold.png",
+      "art": "2DItems/Currency/ConquerorsofWraeclast/VermilionGold",
+      "maxStackSize": 20
     },
     {
       "id": "Victorious_Fate",
