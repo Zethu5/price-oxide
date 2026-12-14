@@ -111,6 +111,58 @@ impl Reader {
     }
 }
 
+// Named gem rewards in https://poe2db.tw/us/Runeshape_Combinations#Gems
+const SKILL_GEMS: &[&str] = &[
+    "Animus Exchange",
+    "Animus Splinters",
+    "Bitter Dead",
+    "Conductive Runes",
+    "Detonate Living",
+    "Eternal March",
+    "Explosive Transmutation",
+    "Fragments Of The Past",
+    "Frostflame Nova",
+    "Grim Pillars",
+    "Hollow Shell",
+    "Leylines",
+    "Powered by Verisium",
+    "Rain of Blades",
+    "Remnants of Kalguur",
+    "Repulsion",
+    "Runic Reprieve",
+    "Skyfall",
+    "Triskelion Cascade",
+    "Verisium Manifestations",
+    "Voltaic Barrier",
+    "Wardbound Minions",
+];
+const SUPPORT_GEMS: &[&str] = &[
+    "Concussive Runes",
+    "Fist Of Kalguur",
+    "Healing Runes",
+    "Runeforged Blades",
+    "Runic Extraction",
+    "Runic Infusion",
+    "Scouring Flame",
+];
+
+pub fn gem_market_name(text: &str) -> Option<&str> {
+    let (kind, name) = text.split_once(':')?;
+    let name = name.trim();
+    let (catalog, base) = if kind.eq_ignore_ascii_case("Skill") {
+        let base = name.strip_suffix(" (Level 20)").unwrap_or(name);
+        (SKILL_GEMS, base)
+    } else if kind.eq_ignore_ascii_case("Support") {
+        (SUPPORT_GEMS, name)
+    } else {
+        return None;
+    };
+    catalog
+        .iter()
+        .any(|gem| gem.eq_ignore_ascii_case(base))
+        .then_some(name)
+}
+
 fn parse(text: &str) -> (u16, &str) {
     let text = text.trim();
     if let Some((prefix, name)) = text.split_once(['x', 'X', '×']) {

@@ -1334,16 +1334,19 @@ fn price_labels(
     let priced: Vec<_> = matches
         .into_iter()
         .filter_map(|(rect, name, count)| {
+            let gem = name
+                .filter(|_| expedition)
+                .and_then(remnant::gem_market_name);
             let price = name
                 .and_then(|name| {
                     if expedition {
-                        book.match_text(name)
+                        book.match_text(gem.unwrap_or(name))
                     } else {
                         book.by_name.get(name).copied()
                     }
                 })
                 .map(|value| value * f64::from(count));
-            if expedition && price.is_none_or(|value| value < floor) {
+            if expedition && price.map_or(gem.is_none(), |value| value < floor) {
                 return None;
             }
             Some((rect, price))
@@ -1356,7 +1359,7 @@ fn price_labels(
     priced
         .into_iter()
         .map(|(rect, price)| {
-            if expedition && let Some(value) = price {
+            if expedition {
                 let row = RECT {
                     left: px(rect.x - bounds.x),
                     right: px(rect.x + rect.w - bounds.x),
@@ -1367,15 +1370,18 @@ fn price_labels(
                     x: row.right,
                     y: (row.top + row.bottom) / 2,
                     centered: false,
-                    text: book
-                        .label(value, &settings.price_unit)
+                    text: price
+                        .map_or_else(
+                            || "No price".into(),
+                            |value| book.label(value, &settings.price_unit),
+                        )
                         .encode_utf16()
                         .collect(),
                     color: 0,
                     badge: Some(RuneshapeBadge {
                         row,
                         scale: px(100) as f32 / 100.,
-                        best: Some(value) == top,
+                        best: price.is_some() && price == top,
                     }),
                 };
             }
@@ -1505,6 +1511,61 @@ fn overlay_labels_apply_the_cutoff_in_the_selected_currency() {
         );
         assert_eq!((badge.row.left, badge.row.right), (0, 160));
     }
+}
+
+#[cfg(test)]
+#[test]
+fn runeshape_gem_badges_require_a_recipe_and_preserve_level() {
+    let mut book = Prices::default();
+    book.by_name.extend([
+        ("Scouring Flame".into(), 2.),
+        ("Grim Pillars".into(), 3.),
+        ("Fireball".into(), 4.),
+    ]);
+    let rect = Rect {
+        x: 0,
+        y: 0,
+        w: 80,
+        h: 54,
+    };
+    let labels = price_labels(
+        [
+            "Support: Scouring Flame",
+            "Skill: Grim Pillars (Level 20)",
+            "Skill: Verisium Manifestations",
+            "Skill: Fireball",
+            "Support: Grim Pillars",
+            "Verisium Pile",
+        ]
+        .into_iter()
+        .map(|name| (rect, Some(name), 1))
+        .collect(),
+        rect,
+        |n| n as i32,
+        PricePanel::Expedition,
+        &book,
+        &Settings {
+            price_unit: "div".into(),
+            ..Settings::default()
+        },
+    );
+    let actual: Vec<_> = labels
+        .iter()
+        .map(|label| {
+            (
+                String::from_utf16(&label.text).unwrap(),
+                label.badge.as_ref().unwrap().best,
+            )
+        })
+        .collect();
+    assert_eq!(
+        actual,
+        [
+            ("2 div".into(), true),
+            ("No price".into(), false),
+            ("No price".into(), false)
+        ]
+    );
 }
 
 fn render(hwnd: HWND, game: HWND, screen: RECT, labels: Vec<Label>) -> bool {
