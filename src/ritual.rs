@@ -85,7 +85,7 @@ pub struct Reader {
     vendor_title: Anchor,
     stash_corners: (Anchor, Anchor),
     item_socket: Anchor,
-    socket_refs: Vec<Reference>,
+    socket_refs: BTreeMap<(u32, u32), Vec<Reference>>,
     corpse_title: (Anchor, Anchor),
     items: Vec<Item>,
     refs: BTreeMap<(u32, u32), Vec<Reference>>,
@@ -107,7 +107,7 @@ impl Reader {
 
         let mut refs = BTreeMap::<_, Vec<_>>::new();
         let mut unique_refs = BTreeMap::<_, Vec<_>>::new();
-        let mut socket_refs = Vec::new();
+        let mut socket_refs = BTreeMap::<_, Vec<_>>::new();
         let mut shared_slot = Vec::new();
         for (id, item) in items.iter().enumerate() {
             let (w, h) = (item.width, item.height);
@@ -141,7 +141,12 @@ impl Reader {
             for &(scale, dx, dy) in variants {
                 if let Some(reference) = Reference::new(id, &art, w, h, scale, (dx, dy)) {
                     if item.kind == "unique" {
-                        if (w, h) == (2, 2)
+                        let (xs, y, rx, ry): (&[f32], _, _, _) = match (w, h) {
+                            (2, 2) => (&[7.5], 10.5, 3.4, 5.1),
+                            (2, 3) => (&[3.5, 11.5], 11., 3.8, 4.),
+                            _ => (&[], 0., 1., 1.),
+                        };
+                        if !xs.is_empty()
                             && let Some(masked) = Reference::from_samples(
                                 id,
                                 reference
@@ -149,14 +154,16 @@ impl Reader {
                                     .iter()
                                     .copied()
                                     .filter(|(i, _)| {
-                                        ((i % W) as f32 - 7.5).powi(2) / 3.4f32.powi(2)
-                                            + ((i / W) as f32 - 10.5).powi(2) / 5.1f32.powi(2)
-                                            > 1.
+                                        xs.iter().all(|x| {
+                                            (((i % W) as f32 - x) / rx).powi(2)
+                                                + (((i / W) as f32 - y) / ry).powi(2)
+                                                > 1.
+                                        })
                                     })
                                     .collect(),
                             )
                         {
-                            socket_refs.push(masked);
+                            socket_refs.entry((w, h)).or_default().push(masked);
                         }
                         unique_refs
                             .entry((w, h))
@@ -398,22 +405,28 @@ impl Reader {
                     };
                     let mut item =
                         self.match_art(frame, rect, refs, &[], thresholds, rows != RITUAL_ROWS);
-                    // A visible socket hides the center of the item's artwork.
                     if matches!(rows, INVENTORY_ROWS | STASH_ROWS)
-                        && (w, h) == (2, 2)
                         && item.is_none()
-                        && self
-                            .item_socket
-                            .find(
-                                frame,
-                                rect.x + 46..=rect.x + 50,
-                                rect.y + 41..=rect.y + 45,
-                                0.88,
-                            )
-                            .is_some()
+                        && let Some(refs) = self.socket_refs.get(&(w, h))
                     {
-                        item =
-                            self.match_art(frame, rect, &self.socket_refs, &[], thresholds, true);
+                        // Ignore the covered art only when all sockets in the layout are visible.
+                        let (xs, y, min): (&[u32], _, _) = if h == 2 {
+                            (&[48], 43, 0.88)
+                        } else {
+                            (&[12, 82], 77, 0.67)
+                        };
+                        if xs.iter().all(|&x| {
+                            self.item_socket
+                                .find(
+                                    frame,
+                                    rect.x + x - 2..=rect.x + x + 2,
+                                    rect.y + y - 2..=rect.y + y + 2,
+                                    min,
+                                )
+                                .is_some()
+                        }) {
+                            item = self.match_art(frame, rect, refs, &[], thresholds, true);
+                        }
                     }
                     if let Some(item) = item {
                         proposals.push(item);
@@ -920,6 +933,44 @@ mod tests {
                     .iter()
                     .any(|item| item.rect == rect && item.name == name && !item.ambiguous),
                 "Expected {name}"
+            );
+        }
+    }
+
+    #[test]
+    fn detects_oaksworn_with_two_sockets() {
+        assert_grid_item(
+            include_bytes!("../tests/fixtures/oaksworn-two-sockets.png"),
+            "Oaksworn",
+            2,
+            3,
+        );
+    }
+
+    #[test]
+    fn detects_splinter_of_lorrata() {
+        assert_grid_item(
+            include_bytes!("../tests/fixtures/splinter-of-lorrata.png"),
+            "Splinter of Lorrata",
+            1,
+            4,
+        );
+    }
+
+    fn assert_grid_item(bytes: &[u8], name: &str, w: u32, h: u32) {
+        let reader = Reader::load().unwrap();
+        let art = image::load_from_memory(bytes).unwrap().into_rgb8();
+        for rows in [STASH_ROWS, INVENTORY_ROWS] {
+            let grid = Grid(0, 0, rows);
+            let bounds = grid.bounds();
+            let mut frame = RgbImage::new(bounds.w, bounds.h);
+            imageops::replace(&mut frame, &art, 0, 0);
+            let rect = grid.slot(0, 0, w, h);
+            assert!(
+                reader.scan(&frame, grid).iter().any(|item| {
+                    item.name == name && item.rect == rect && !item.ambiguous
+                }),
+                "Expected {name} in a {rows}-row grid"
             );
         }
     }
