@@ -16,17 +16,20 @@ pub struct Reward {
 #[derive(Clone, Copy)]
 pub struct Panel {
     list: Rect,
-    label_x: u32,
+    badge_x: u32,
+    badge_width: u32,
+    row_height: u32,
     lift: u32,
 }
 
 impl Panel {
-    pub fn label_bounds(self) -> Rect {
+    pub fn badge_bounds(self) -> Rect {
+        let x = self.badge_x.saturating_sub(656);
         Rect {
-            x: self.label_x,
-            y: self.list.y - self.lift - 17,
-            w: 110,
-            h: self.list.h + 34,
+            x,
+            y: self.list.y,
+            w: self.badge_x + self.badge_width - x,
+            h: self.list.h,
         }
     }
 }
@@ -41,9 +44,9 @@ impl Reader {
 
     pub fn locate(&self, frame: &RgbImage) -> Option<Panel> {
         let mut best = (0.65, None);
-        for (x, y, list_y, height, label_x, lift) in [
-            (560u32, 280u32, 345, 745, 618, 52),
-            (563, 128, 190, 705, 784, 0),
+        for (x, y, list_y, height, row_height, lift) in [
+            (560u32, 280u32, 345, 745, 96, 24),
+            (563, 128, 190, 705, 54, 0),
         ] {
             if let Some((ax, ay, score)) =
                 self.anchor
@@ -57,16 +60,19 @@ impl Reader {
                     w: 670,
                     h: height,
                 };
-                let label_x = label_x + x - 70;
+                let badge_x = ax + 162;
+                let badge_width = frame.width().saturating_sub(badge_x).min(150);
                 if list.x + list.w <= frame.width()
                     && list.y + list.h <= frame.height()
-                    && label_x + 110 <= frame.width()
+                    && badge_width >= 56
                 {
                     best = (
                         score,
                         Some(Panel {
                             list,
-                            label_x,
+                            badge_x,
+                            badge_width,
+                            row_height,
                             lift,
                         }),
                     );
@@ -89,13 +95,13 @@ impl Reader {
             if name.chars().filter(|c| c.is_alphabetic()).take(3).count() < 3 {
                 continue;
             }
-            let y = (r.y + (line.y / 2.).round() as u32).saturating_sub(panel.lift + 17);
+            let center = r.y + ((line.y / 2.).round() as u32).saturating_sub(panel.lift);
             rewards.push(Reward {
                 rect: Rect {
-                    x: panel.label_x,
-                    y,
-                    w: 110,
-                    h: 34,
+                    x: panel.badge_bounds().x,
+                    y: center - panel.row_height / 2,
+                    w: panel.badge_x - panel.badge_bounds().x,
+                    h: panel.row_height,
                 },
                 name: name.into(),
                 count,
@@ -158,7 +164,10 @@ mod tests {
         imageops::replace(&mut frame, &guide, 32, 264);
         imageops::replace(&mut frame, &anchor, 560, 280);
         let panel = reader.locate(&frame).expect("Remnant panel");
+        assert_eq!(panel.badge_bounds().x, 66);
+        assert_eq!(panel.badge_bounds().w, 806);
         let rewards = reader.scan(&frame, panel).unwrap();
+        assert!(rewards.iter().all(|row| row.rect.x + row.rect.w == 722));
         assert!(
             rewards
                 .iter()

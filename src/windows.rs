@@ -45,6 +45,13 @@ struct Label {
     centered: bool,
     text: Vec<u16>,
     color: COLORREF,
+    badge: Option<RuneshapeBadge>,
+}
+
+struct RuneshapeBadge {
+    row: RECT,
+    scale: f32,
+    best: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1111,6 +1118,7 @@ impl Lookup {
                 centered: false,
                 text: held.label.encode_utf16().collect(),
                 color: rgb(255, 230, 145),
+                badge: None,
             }],
         )
     }
@@ -1242,7 +1250,7 @@ fn scan(
         {
             rewards = remnant.scan(&frame, panel).ok()?;
             (
-                panel.label_bounds(),
+                panel.badge_bounds(),
                 rewards
                     .iter()
                     .map(|row| (row.rect, Some(row.name.as_str()), row.count))
@@ -1263,6 +1271,7 @@ fn scan(
                     centered: false,
                     text: line.text.encode_utf16().collect(),
                     color: rgb(255, 255, 255),
+                    badge: None,
                 })
                 .collect();
             return render(hwnd, game, place(bounds), labels).then_some("Island Rumours");
@@ -1347,11 +1356,31 @@ fn price_labels(
     priced
         .into_iter()
         .map(|(rect, price)| {
+            if expedition && let Some(value) = price {
+                let row = RECT {
+                    left: px(rect.x - bounds.x),
+                    right: px(rect.x + rect.w - bounds.x),
+                    top: px(rect.y + rect.h - bounds.y) - px(rect.h),
+                    bottom: px(rect.y + rect.h - bounds.y),
+                };
+                return Label {
+                    x: row.right,
+                    y: (row.top + row.bottom) / 2,
+                    centered: false,
+                    text: book
+                        .label(value, &settings.price_unit)
+                        .encode_utf16()
+                        .collect(),
+                    color: 0,
+                    badge: Some(RuneshapeBadge {
+                        row,
+                        scale: px(100) as f32 / 100.,
+                        best: Some(value) == top,
+                    }),
+                };
+            }
             let color = match price {
-                Some(value)
-                    if matches!(panel, PricePanel::Ritual | PricePanel::Expedition)
-                        && Some(value) == top =>
-                {
+                Some(value) if panel == PricePanel::Ritual && Some(value) == top => {
                     rgb(102, 255, 121)
                 }
                 Some(value) if value >= 1. => rgb(255, 162, 77),
@@ -1383,6 +1412,7 @@ fn price_labels(
                 .encode_utf16()
                 .collect(),
                 color,
+                badge: None,
             }
         })
         .collect()
@@ -1447,10 +1477,34 @@ fn overlay_labels_apply_the_cutoff_in_the_selected_currency() {
             ["<", "4 Orb of Alchemy", "6 Orb of Alchemy", "?"]
         );
     }
-    assert_eq!(
-        labels(PricePanel::Expedition),
-        ["4 Orb of Alchemy", "6 Orb of Alchemy"]
+    let badges = price_labels(
+        vec![
+            (rect, Some("Below"), 1),
+            (rect, Some("At"), 2),
+            (rect, Some("Above"), 1),
+            (rect, Some("Below"), 4),
+            (rect, None, 1),
+        ],
+        rect,
+        |n| n as i32 * 2,
+        PricePanel::Expedition,
+        &book,
+        &prefs,
     );
+    assert_eq!(badges.len(), 3);
+    for (label, (text, best)) in badges.iter().zip([
+        ("8 Orb of Alchemy", true),
+        ("6 Orb of Alchemy", false),
+        ("8 Orb of Alchemy", true),
+    ]) {
+        let badge = label.badge.as_ref().unwrap();
+        assert_eq!(String::from_utf16(&label.text).unwrap(), text);
+        assert_eq!(
+            (label.x, label.y, badge.scale, badge.best),
+            (160, 80, 2., best)
+        );
+        assert_eq!((badge.row.left, badge.row.right), (0, 160));
+    }
 }
 
 fn render(hwnd: HWND, game: HWND, screen: RECT, labels: Vec<Label>) -> bool {
@@ -1535,6 +1589,140 @@ fn capture(origin: POINT, w: i32, h: i32) -> Option<RgbImage> {
     }
 }
 
+fn paint_runeshape_badge(dc: HDC, label: &Label, badge: &RuneshapeBadge, limit: i32) {
+    let px = |n: f32| (n * badge.scale).round() as i32;
+    let left = label.x + px(if badge.best { 0. } else { 6. });
+    let right = (label.x + px(149.)).min(limit - 1);
+    if right - left < px(48.) {
+        return;
+    }
+    let y = label.y;
+    let half = px(if badge.best { 25. } else { 22. });
+    let (edge, bevel, fill, ink) = if badge.best {
+        (
+            rgb(255, 210, 108),
+            rgb(173, 102, 39),
+            rgb(41, 26, 15),
+            rgb(255, 226, 151),
+        )
+    } else {
+        (
+            rgb(176, 141, 99),
+            rgb(104, 78, 52),
+            rgb(30, 25, 21),
+            rgb(240, 220, 185),
+        )
+    };
+    let point = |x, y| POINT { x, y };
+    let outline = |inset: i32, dy: i32| {
+        let (l, r, y) = (left + inset, right - inset, y + dy);
+        let h = half - inset;
+        let cut = px(7.);
+        let shoulder = r - px(23.);
+        [
+            point(l + cut, y - h),
+            point(shoulder, y - h),
+            point(shoulder + cut, y - h + px(4.)),
+            point(r - px(9.), y - px(5.)),
+            point(r, y),
+            point(r - px(9.), y + px(5.)),
+            point(shoulder + cut, y + h - px(4.)),
+            point(shoulder, y + h),
+            point(l + cut, y + h),
+            point(l, y + h - cut),
+            point(l, y - h + cut),
+        ]
+    };
+    unsafe {
+        let old_pen = SelectObject(dc, GetStockObject(DC_PEN));
+        let old_brush = SelectObject(dc, GetStockObject(DC_BRUSH));
+        if badge.best {
+            let RECT {
+                left,
+                top,
+                right,
+                bottom,
+            } = badge.row;
+            SelectObject(dc, GetStockObject(NULL_BRUSH));
+            SetDCPenColor(dc, bevel);
+            Rectangle(dc, left, top, right + 1, bottom);
+            SetDCPenColor(dc, edge);
+            Rectangle(dc, left + 1, top + 1, right, bottom - 1);
+            SelectObject(dc, GetStockObject(DC_BRUSH));
+        }
+        let shadow = outline(0, px(2.));
+        SetDCPenColor(dc, rgb(19, 14, 10));
+        SetDCBrushColor(dc, rgb(19, 14, 10));
+        Polygon(dc, shadow.as_ptr(), shadow.len() as i32);
+        let rim = outline(0, 0);
+        SetDCPenColor(dc, edge);
+        SetDCBrushColor(dc, bevel);
+        Polygon(dc, rim.as_ptr(), rim.len() as i32);
+        let face = outline(px(3.).max(2), 0);
+        SetDCPenColor(dc, bevel);
+        SetDCBrushColor(dc, fill);
+        Polygon(dc, face.as_ptr(), face.len() as i32);
+        SelectObject(dc, old_brush);
+        SelectObject(dc, old_pen);
+
+        let mut area = RECT {
+            left: left + px(8.),
+            right: right - px(23.),
+            top: y - half,
+            bottom: y + half,
+        };
+        let old_mode = SetBkMode(dc, TRANSPARENT as i32);
+        SetTextColor(dc, ink);
+        SetTextAlign(dc, TA_LEFT | TA_TOP);
+        let len = label.text.len() as i32;
+        for size in [23., 17., 14.] {
+            let font = CreateFontW(
+                -px(size).max(10),
+                0,
+                0,
+                0,
+                FW_SEMIBOLD as i32,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                windows_sys::w!("Cambria"),
+            );
+            let old = if font.is_null() {
+                null_mut()
+            } else {
+                SelectObject(dc, font)
+            };
+            let mut extent = SIZE::default();
+            GetTextExtentPoint32W(dc, label.text.as_ptr(), len, &mut extent);
+            let fits = extent.cx <= area.right - area.left || size == 14.;
+            if fits {
+                DrawTextW(
+                    dc,
+                    label.text.as_ptr(),
+                    len,
+                    &mut area,
+                    DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
+                );
+            }
+            if !old.is_null() {
+                SelectObject(dc, old);
+            }
+            if !font.is_null() {
+                DeleteObject(font);
+            }
+            if fits {
+                break;
+            }
+        }
+        SetBkMode(dc, old_mode);
+    }
+}
+
 unsafe extern "system" fn paint(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     unsafe {
         match msg {
@@ -1589,6 +1777,10 @@ unsafe extern "system" fn paint(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> L
                 SetBkColor(dc, rgb(16, 16, 16));
                 LABELS.with(|labels| {
                     for label in labels.borrow().iter() {
+                        if let Some(badge) = &label.badge {
+                            paint_runeshape_badge(dc, label, badge, rect.right);
+                            continue;
+                        }
                         let align = if label.centered {
                             TA_CENTER | TA_TOP
                         } else {

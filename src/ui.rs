@@ -960,12 +960,12 @@ impl Window {
                 );
             });
             let prices = section(&mut cols[1], "Read the price labels", |ui| {
-                ui.label("Expedition prices include the quantity. Other prices are for one item.");
                 ui.label("<  Below the price cutoff.");
                 ui.label("?  Recognized item with no price.");
+                caption(ui, "Green marks the highest visible Ritual price.");
                 caption(
                     ui,
-                    "Expedition hides prices below the cutoff. Green marks the highest visible Ritual or Expedition price.",
+                    "Runeshape badges show the total row value. Gold marks the highest value. Rows below the cutoff have no badge.",
                 );
             });
             [scanning, prices]
