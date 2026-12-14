@@ -52,6 +52,7 @@ struct RuneshapeBadge {
     row: RECT,
     scale: f32,
     best: bool,
+    estimate: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1250,7 +1251,7 @@ fn scan(
         {
             rewards = remnant.scan(&frame, panel).ok()?;
             (
-                panel.badge_bounds(),
+                panel.badge_bounds(frame.height()),
                 rewards
                     .iter()
                     .map(|row| (row.rect, Some(row.name.as_str()), row.count))
@@ -1334,6 +1335,13 @@ fn price_labels(
     let priced: Vec<_> = matches
         .into_iter()
         .filter_map(|(rect, name, count)| {
+            if expedition && let Some(candidates) = name.and_then(remnant::unique_candidates) {
+                let price = candidates
+                    .iter()
+                    .filter_map(|name| book.by_name.get(*name).copied())
+                    .max_by(f64::total_cmp);
+                return Some((rect, price, true));
+            }
             let gem = name
                 .filter(|_| expedition)
                 .and_then(remnant::gem_market_name);
@@ -1349,16 +1357,17 @@ fn price_labels(
             if expedition && price.map_or(gem.is_none(), |value| value < floor) {
                 return None;
             }
-            Some((rect, price))
+            Some((rect, price, false))
         })
         .collect();
     let top = priced
         .iter()
-        .filter_map(|(_, price)| price.filter(|value| *value >= floor))
+        .filter(|(_, _, estimate)| !estimate)
+        .filter_map(|(_, price, _)| price.filter(|value| *value >= floor))
         .max_by(f64::total_cmp);
     priced
         .into_iter()
-        .map(|(rect, price)| {
+        .map(|(rect, price, estimate)| {
             if expedition {
                 let row = RECT {
                     left: px(rect.x - bounds.x),
@@ -1370,18 +1379,22 @@ fn price_labels(
                     x: row.right,
                     y: (row.top + row.bottom) / 2,
                     centered: false,
-                    text: price
-                        .map_or_else(
-                            || "No price".into(),
-                            |value| book.label(value, &settings.price_unit),
-                        )
-                        .encode_utf16()
-                        .collect(),
+                    text: match price {
+                        Some(value) if estimate => {
+                            format!("Up to {}", book.label(value, &settings.price_unit))
+                        }
+                        Some(value) => book.label(value, &settings.price_unit),
+                        None if estimate => "No estimate".into(),
+                        None => "No price".into(),
+                    }
+                    .encode_utf16()
+                    .collect(),
                     color: 0,
                     badge: Some(RuneshapeBadge {
                         row,
                         scale: px(100) as f32 / 100.,
-                        best: price.is_some() && price == top,
+                        best: !estimate && price.is_some() && price == top,
+                        estimate,
                     }),
                 };
             }
@@ -1568,6 +1581,67 @@ fn runeshape_gem_badges_require_a_recipe_and_preserve_level() {
     );
 }
 
+#[cfg(test)]
+#[test]
+fn runeshape_unique_estimates_do_not_compete_with_regular_prices() {
+    let mut book = Prices::default();
+    book.by_name.extend([
+        ("Doomgate".into(), 2.),
+        ("Prism Guardian".into(), 4.),
+        ("Svalinn".into(), 90.),
+        ("Guiding Palm of the Mind".into(), 10.),
+        ("Rathpith Globe".into(), 20.),
+        ("Celestial Alloy".into(), 1.),
+    ]);
+    let rect = Rect {
+        x: 0,
+        y: 0,
+        w: 80,
+        h: 54,
+    };
+    let labels = price_labels(
+        [
+            "Unique Shield",
+            "Unique Sceptre",
+            "Unique Quiver",
+            "Unique Focus",
+            "Celestial Alloy",
+        ]
+        .into_iter()
+        .map(|name| (rect, Some(name), 1))
+        .collect(),
+        rect,
+        |n| n as i32,
+        PricePanel::Expedition,
+        &book,
+        &Settings {
+            price_unit: "div".into(),
+            ..Settings::default()
+        },
+    );
+    let actual: Vec<_> = labels
+        .iter()
+        .map(|label| {
+            let badge = label.badge.as_ref().unwrap();
+            (
+                String::from_utf16(&label.text).unwrap(),
+                badge.estimate,
+                badge.best,
+            )
+        })
+        .collect();
+    assert_eq!(
+        actual,
+        [
+            ("Up to 4 div".into(), true, false),
+            ("Up to 10 div".into(), true, false),
+            ("No estimate".into(), true, false),
+            ("Up to 20 div".into(), true, false),
+            ("1 div".into(), false, true),
+        ]
+    );
+}
+
 fn render(hwnd: HWND, game: HWND, screen: RECT, labels: Vec<Label>) -> bool {
     if labels.is_empty() || unsafe { GetForegroundWindow() } != game {
         return false;
@@ -1666,6 +1740,13 @@ fn paint_runeshape_badge(dc: HDC, label: &Label, badge: &RuneshapeBadge, limit: 
             rgb(41, 26, 15),
             rgb(255, 226, 151),
         )
+    } else if badge.estimate {
+        (
+            rgb(188, 157, 235),
+            rgb(103, 75, 149),
+            rgb(37, 27, 55),
+            rgb(234, 220, 255),
+        )
     } else {
         (
             rgb(176, 141, 99),
@@ -1679,19 +1760,19 @@ fn paint_runeshape_badge(dc: HDC, label: &Label, badge: &RuneshapeBadge, limit: 
         let (l, r, y) = (left + inset, right - inset, y + dy);
         let h = half - inset;
         let cut = px(7.);
-        let shoulder = r - px(23.);
+        let shoulder = l + px(23.);
         [
-            point(l + cut, y - h),
+            point(r - cut, y - h),
             point(shoulder, y - h),
-            point(shoulder + cut, y - h + px(4.)),
-            point(r - px(9.), y - px(5.)),
-            point(r, y),
-            point(r - px(9.), y + px(5.)),
-            point(shoulder + cut, y + h - px(4.)),
+            point(shoulder - cut, y - h + px(4.)),
+            point(l + px(9.), y - px(5.)),
+            point(l, y),
+            point(l + px(9.), y + px(5.)),
+            point(shoulder - cut, y + h - px(4.)),
             point(shoulder, y + h),
-            point(l + cut, y + h),
-            point(l, y + h - cut),
-            point(l, y - h + cut),
+            point(r - cut, y + h),
+            point(r, y + h - cut),
+            point(r, y - h + cut),
         ]
     };
     unsafe {
@@ -1727,8 +1808,8 @@ fn paint_runeshape_badge(dc: HDC, label: &Label, badge: &RuneshapeBadge, limit: 
         SelectObject(dc, old_pen);
 
         let mut area = RECT {
-            left: left + px(8.),
-            right: right - px(23.),
+            left: left + px(23.),
+            right: right - px(8.),
             top: y - half,
             bottom: y + half,
         };

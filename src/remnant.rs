@@ -23,13 +23,15 @@ pub struct Panel {
 }
 
 impl Panel {
-    pub fn badge_bounds(self) -> Rect {
+    pub fn badge_bounds(self, frame_height: u32) -> Rect {
         let x = self.badge_x.saturating_sub(656);
+        // The last readable row can have its badge center near the OCR crop edge.
+        let bottom = (self.list.y + self.list.h + self.row_height / 2 + 1).min(frame_height);
         Rect {
             x,
             y: self.list.y,
             w: self.badge_x + self.badge_width - x,
-            h: self.list.h,
+            h: bottom - self.list.y,
         }
     }
 }
@@ -84,6 +86,7 @@ impl Reader {
 
     pub fn scan(&self, frame: &RgbImage, panel: Panel) -> Result<Vec<Reward>> {
         let r = panel.list;
+        let badge_left = panel.badge_bounds(frame.height()).x;
         let crop = imageops::crop_imm(frame, r.x, r.y, r.w, r.h).to_image();
         let crop = imageops::resize(&crop, r.w * 2, r.h * 2, imageops::FilterType::Triangle);
         let mut rewards = Vec::new();
@@ -98,9 +101,9 @@ impl Reader {
             let center = r.y + ((line.y / 2.).round() as u32).saturating_sub(panel.lift);
             rewards.push(Reward {
                 rect: Rect {
-                    x: panel.badge_bounds().x,
+                    x: badge_left,
                     y: center - panel.row_height / 2,
-                    w: panel.badge_x - panel.badge_bounds().x,
+                    w: panel.badge_x - badge_left,
                     h: panel.row_height,
                 },
                 name: name.into(),
@@ -163,6 +166,62 @@ pub fn gem_market_name(text: &str) -> Option<&str> {
         .then_some(name)
 }
 
+pub fn unique_candidates(text: &str) -> Option<&'static [&'static str]> {
+    // shortcut: Use known world drops until the game publishes the Runeshape pools.
+    const CANDIDATES: &[(&str, &[&str])] = &[
+        (
+            "Unique Shield",
+            &[
+                "Crest of Ardura",
+                "Dionadair",
+                "Doomgate",
+                "Lycosidae",
+                "Prism Guardian",
+                "Wulfsbane",
+            ],
+        ),
+        (
+            "Unique Sceptre",
+            &[
+                "Death's Hand",
+                "Font of Power",
+                "Guiding Palm",
+                "Guiding Palm of the Eye",
+                "Guiding Palm of the Heart",
+                "Guiding Palm of the Mind",
+                "The Dark Defiler",
+            ],
+        ),
+        (
+            "Unique Quiver",
+            &[
+                "Asphyxia's Wrath",
+                "Blackgleam",
+                "Murkshaft",
+                "Rearguard",
+                "The Lethal Draw",
+                "The Thaumic Draw",
+            ],
+        ),
+        (
+            "Unique Focus",
+            &[
+                "Apep's Supremacy",
+                "Carrion Call",
+                "Deathrattle",
+                "Effigy of Cruelty",
+                "Rathpith Globe",
+                "Serpent's Lesson",
+                "The Eternal Spark",
+                "Threaded Light",
+            ],
+        ),
+    ];
+    CANDIDATES
+        .iter()
+        .find_map(|&(row, items)| text.eq_ignore_ascii_case(row).then_some(items))
+}
+
 fn parse(text: &str) -> (u16, &str) {
     let text = text.trim();
     if let Some((prefix, name)) = text.split_once(['x', 'X', '×']) {
@@ -200,6 +259,24 @@ mod tests {
     }
 
     #[test]
+    fn badge_bounds_include_the_lower_half_of_the_last_badge() {
+        let panel = Panel {
+            list: Rect {
+                x: 70,
+                y: 190,
+                w: 670,
+                h: 705,
+            },
+            badge_x: 725,
+            badge_width: 150,
+            row_height: 54,
+            lift: 0,
+        };
+        assert_eq!(panel.badge_bounds(1440).h, 733);
+        assert_eq!(panel.badge_bounds(910).h, 720);
+    }
+
+    #[test]
     fn reads_remnant_guide_with_windows_ocr() {
         let Ok(reader) = Reader::load() else {
             eprintln!("Windows English OCR not available");
@@ -216,8 +293,9 @@ mod tests {
         imageops::replace(&mut frame, &guide, 32, 264);
         imageops::replace(&mut frame, &anchor, 560, 280);
         let panel = reader.locate(&frame).expect("Remnant panel");
-        assert_eq!(panel.badge_bounds().x, 66);
-        assert_eq!(panel.badge_bounds().w, 806);
+        let bounds = panel.badge_bounds(frame.height());
+        assert_eq!(bounds.x, 66);
+        assert_eq!(bounds.w, 806);
         let rewards = reader.scan(&frame, panel).unwrap();
         assert!(rewards.iter().all(|row| row.rect.x + row.rect.w == 722));
         assert!(

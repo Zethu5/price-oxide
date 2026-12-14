@@ -56,7 +56,7 @@ colors:
 ## Source Evidence & Confidence
 
 - [observed] path: `src/ui.rs`
-  sha256: `4b83b918ac7bccbd2f2c3426a084fc5849d7120b626d5d782b7c058b5e10ff99`
+  sha256: `d50911afd680dc657ce7d17b92940f8cc33b4603ba4173f59bca71e85a2db5bd`
   confidence: high
 - [observed] path: `assets/app-icon.png`
   sha256: `e6b8526a9bc2a597853a4d24b75138390dd33c53fb31273cf340f78c52cae503`
