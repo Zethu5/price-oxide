@@ -1,6 +1,8 @@
 use crate::{Result, anchor::Anchor, ocr::Ocr, ritual::Rect};
 use image::{RgbImage, imageops};
 
+mod unique_items;
+
 pub struct Reader {
     anchor: Anchor,
     ocr: Ocr,
@@ -166,60 +168,19 @@ pub fn gem_market_name(text: &str) -> Option<&str> {
         .then_some(name)
 }
 
-pub fn unique_candidates(text: &str) -> Option<&'static [&'static str]> {
-    // shortcut: Use known world drops until the game publishes the Runeshape pools.
-    const CANDIDATES: &[(&str, &[&str])] = &[
-        (
-            "Unique Shield",
-            &[
-                "Crest of Ardura",
-                "Dionadair",
-                "Doomgate",
-                "Lycosidae",
-                "Prism Guardian",
-                "Wulfsbane",
-            ],
-        ),
-        (
-            "Unique Sceptre",
-            &[
-                "Death's Hand",
-                "Font of Power",
-                "Guiding Palm",
-                "Guiding Palm of the Eye",
-                "Guiding Palm of the Heart",
-                "Guiding Palm of the Mind",
-                "The Dark Defiler",
-            ],
-        ),
-        (
-            "Unique Quiver",
-            &[
-                "Asphyxia's Wrath",
-                "Blackgleam",
-                "Murkshaft",
-                "Rearguard",
-                "The Lethal Draw",
-                "The Thaumic Draw",
-            ],
-        ),
-        (
-            "Unique Focus",
-            &[
-                "Apep's Supremacy",
-                "Carrion Call",
-                "Deathrattle",
-                "Effigy of Cruelty",
-                "Rathpith Globe",
-                "Serpent's Lesson",
-                "The Eternal Spark",
-                "Threaded Light",
-            ],
-        ),
-    ];
-    CANDIDATES
-        .iter()
-        .find_map(|&(row, items)| text.eq_ignore_ascii_case(row).then_some(items))
+pub fn unique_candidates(text: &str) -> Option<impl Iterator<Item = &'static str>> {
+    let find = |text: &str| {
+        unique_items::BY_TYPE
+            .iter()
+            .find_map(|&(row, items)| text.eq_ignore_ascii_case(row).then_some(items))
+    };
+    // shortcut: Use world-drop candidates until named Runeshape pools are available.
+    let groups = if text.eq_ignore_ascii_case("Unique Jewellery") {
+        [find("Unique Ring")?, find("Unique Amulet")?]
+    } else {
+        [find(text)?, &[]]
+    };
+    Some(groups.into_iter().flatten().copied())
 }
 
 fn parse(text: &str) -> (u16, &str) {
@@ -256,6 +217,24 @@ mod tests {
         assert_eq!(parse("3 × Chaos Orb"), (3, "Chaos Orb"));
         assert_eq!(parse("Exalted Orb"), (1, "Exalted Orb"));
         assert_eq!(parse("0x Regal Orb"), (1, "0x Regal Orb"));
+    }
+
+    #[test]
+    fn unique_recipe_catalog_covers_each_typed_reward() {
+        let mut names = std::collections::HashSet::new();
+        assert_eq!(unique_items::BY_TYPE.len(), 21);
+        for &(row, items) in unique_items::BY_TYPE {
+            assert!(!items.is_empty(), "{row}");
+            for name in unique_candidates(row).unwrap() {
+                assert!(names.insert(name), "Duplicate unique: {name}");
+            }
+        }
+        let jewellery: Vec<_> = unique_candidates("Unique Jewellery").unwrap().collect();
+        assert!(jewellery.contains(&"Dream Fragments"));
+        assert!(jewellery.contains(&"Astramentis"));
+        assert!(!jewellery.contains(&"Headhunter"));
+        assert!(unique_candidates("Rare Unique Item").is_none());
+        assert!(!names.contains("Runeseeker's Call"));
     }
 
     #[test]

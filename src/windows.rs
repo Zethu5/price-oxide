@@ -1337,8 +1337,7 @@ fn price_labels(
         .filter_map(|(rect, name, count)| {
             if expedition && let Some(candidates) = name.and_then(remnant::unique_candidates) {
                 let price = candidates
-                    .iter()
-                    .filter_map(|name| book.by_name.get(*name).copied())
+                    .filter_map(|name| book.by_name.get(name).copied())
                     .max_by(f64::total_cmp);
                 return Some((rect, price, true));
             }
@@ -1591,6 +1590,17 @@ fn runeshape_unique_estimates_do_not_compete_with_regular_prices() {
         ("Svalinn".into(), 90.),
         ("Guiding Palm of the Mind".into(), 10.),
         ("Rathpith Globe".into(), 20.),
+        ("Alpha's Howl".into(), 8.),
+        ("Essentia Sanguis".into(), 3.),
+        ("Seven-League Step".into(), 2.),
+        ("Tabula Rasa".into(), 5.),
+        ("Temporalis".into(), 99.),
+        ("Quill Rain".into(), 3.),
+        ("Astramentis".into(), 6.),
+        ("Dream Fragments".into(), 7.),
+        ("Headhunter".into(), 40.),
+        ("Mjölner".into(), 9.),
+        ("The Hammer of Faith".into(), 12.),
         ("Celestial Alloy".into(), 1.),
     ]);
     let rect = Rect {
@@ -1605,6 +1615,15 @@ fn runeshape_unique_estimates_do_not_compete_with_regular_prices() {
             "Unique Sceptre",
             "Unique Quiver",
             "Unique Focus",
+            "Unique Helmet",
+            "Unique Gloves",
+            "Unique Boots",
+            "Unique Body Armour",
+            "Unique Bow",
+            "Unique Jewellery",
+            "Unique Belt",
+            "Unique One Hand Mace",
+            "Unique Two Hand Mace",
             "Celestial Alloy",
         ]
         .into_iter()
@@ -1637,6 +1656,15 @@ fn runeshape_unique_estimates_do_not_compete_with_regular_prices() {
             ("Up to 10 div".into(), true, false),
             ("No estimate".into(), true, false),
             ("Up to 20 div".into(), true, false),
+            ("Up to 8 div".into(), true, false),
+            ("Up to 3 div".into(), true, false),
+            ("Up to 2 div".into(), true, false),
+            ("Up to 5 div".into(), true, false),
+            ("Up to 3 div".into(), true, false),
+            ("Up to 7 div".into(), true, false),
+            ("Up to 40 div".into(), true, false),
+            ("Up to 9 div".into(), true, false),
+            ("Up to 12 div".into(), true, false),
             ("1 div".into(), false, true),
         ]
     );
