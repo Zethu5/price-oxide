@@ -71,6 +71,7 @@ struct Window {
     loaded: Option<String>,
     load_error: Option<String>,
     notice: Option<(String, bool)>,
+    updates: Option<crate::update::Updates>,
     league_job: Option<mpsc::Receiver<Result<Vec<String>>>>,
     leagues: Option<Result<Vec<String>>>,
     currency_job: Option<mpsc::Receiver<Result<Prices>>>,
@@ -161,6 +162,7 @@ pub fn run() -> Result<()> {
                 loaded,
                 load_error,
                 notice: None,
+                updates: crate::update::Updates::start(),
                 league_job: Some(background(&cc.egui_ctx, |_| market::league_choices())),
                 leagues: None,
                 currency_job: None,
@@ -481,6 +483,19 @@ impl eframe::App for Window {
             )
             .show_inside(root, |ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if let Some(updates) = &mut self.updates {
+                        updates.poll();
+                        if updates.busy() {
+                            caption(ui, "Preparing update…");
+                            ui.add(egui::Spinner::new().size(15.).color(GOLD));
+                        } else if let Some(tag) = updates.tag() {
+                            let clicked = ui.button("Update").clicked();
+                            caption(ui, &format!("Version {tag} available"));
+                            if clicked {
+                                updates.install();
+                            }
+                        }
+                    }
                     if waiting {
                         caption(ui, "Waiting for overlay rates…");
                         ui.add(egui::Spinner::new().size(15.).color(GOLD));

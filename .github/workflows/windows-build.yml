@@ -62,8 +62,15 @@ jobs:
         if: steps.version.outputs.published != 'true'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
+      - name: Test the update helper
+        if: steps.version.outputs.published != 'true'
+        shell: pwsh
+        run: powershell.exe -NoProfile -NonInteractive -File tests/update-helper.ps1
+
       - name: Build the desktop executable
         if: steps.version.outputs.published != 'true'
+        env:
+          PRICE_OXIDE_RELEASE_TAG: ${{ github.repository == 'Zethu5/price-oxide' && steps.version.outputs.tag || '' }}
         run: cargo build --release --locked --features desktop-launcher
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

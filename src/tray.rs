@@ -22,6 +22,7 @@ pub enum Action {
     Toggle,
     Refresh,
     Settings,
+    Update,
     Exit,
 }
 
@@ -75,15 +76,21 @@ impl Tray {
         true
     }
 
-    pub fn action(&self, event: LPARAM, point: WPARAM, enabled: bool) -> Option<Action> {
+    pub fn action(
+        &self,
+        event: LPARAM,
+        point: WPARAM,
+        enabled: bool,
+        update: Option<(&str, bool)>,
+    ) -> Option<Action> {
         match (event & 0xffff) as u32 {
-            WM_CONTEXTMENU => self.menu(point, enabled),
+            WM_CONTEXTMENU => self.menu(point, enabled, update),
             NIN_SELECT | NIN_KEYSELECT => Some(Action::Settings),
             _ => None,
         }
     }
 
-    fn menu(&self, point: WPARAM, enabled: bool) -> Option<Action> {
+    fn menu(&self, point: WPARAM, enabled: bool, update: Option<(&str, bool)>) -> Option<Action> {
         unsafe {
             let menu = CreatePopupMenu();
             if menu.is_null() {
@@ -97,6 +104,20 @@ impl Tray {
             );
             AppendMenuW(menu, MF_STRING, 2, windows_sys::w!("&Refresh prices"));
             AppendMenuW(menu, MF_STRING, 3, windows_sys::w!("&Settings..."));
+            if let Some((tag, busy)) = update {
+                let text = if busy {
+                    "Preparing update…".to_owned()
+                } else {
+                    format!("&Update to {tag}")
+                };
+                let text: Vec<_> = text.encode_utf16().chain([0]).collect();
+                AppendMenuW(
+                    menu,
+                    MF_STRING | if busy { MF_GRAYED } else { 0 },
+                    5,
+                    text.as_ptr(),
+                );
+            }
             AppendMenuW(menu, MF_SEPARATOR, 0, null());
             AppendMenuW(menu, MF_STRING, 4, windows_sys::w!("E&xit"));
             let x = point as i16 as i32;
@@ -118,6 +139,7 @@ impl Tray {
                 2 => Some(Action::Refresh),
                 3 => Some(Action::Settings),
                 4 => Some(Action::Exit),
+                5 => Some(Action::Update),
                 _ => None,
             }
         }

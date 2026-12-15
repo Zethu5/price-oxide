@@ -656,6 +656,7 @@ pub fn run(
     #[cfg(feature = "desktop-launcher")]
     dismiss_overlay_startup_error();
     log::info!("Overlay ready (automatic scanning: {enabled}).");
+    let mut updates = crate::update::Updates::start();
     let mut last = std::time::Instant::now();
     loop {
         if settings.rumours
@@ -679,7 +680,9 @@ pub fn run(
         let mut message = MSG::default();
         unsafe {
             while PeekMessageW(&mut message, null_mut(), 0, 0, PM_REMOVE) != 0 {
-                if message.message == WM_QUIT {
+                if message.message == WM_QUIT
+                    || (message.hwnd == hwnd && message.message == WM_CLOSE)
+                {
                     return Ok(());
                 }
                 if message.message == WM_HOTKEY {
@@ -700,8 +703,12 @@ pub fn run(
                         _ => {}
                     }
                 } else if message.message == tray::MESSAGE {
+                    let tag = updates.as_mut().and_then(|updates| {
+                        updates.poll();
+                        updates.tag().map(|tag| (tag, updates.busy()))
+                    });
                     HANDLING_TRAY.set(true);
-                    let action = tray.action(message.lParam, message.wParam, enabled);
+                    let action = tray.action(message.lParam, message.wParam, enabled, tag);
                     HANDLING_TRAY.set(false);
                     match action {
                         Some(tray::Action::Toggle) => {
@@ -720,6 +727,11 @@ pub fn run(
                             if let Err(error) = tray::open_settings() {
                                 log::warn!("Cannot open settings from the tray.");
                                 eprintln!("Cannot open settings: {error}");
+                            }
+                        }
+                        Some(tray::Action::Update) => {
+                            if let Some(updates) = &mut updates {
+                                updates.install();
                             }
                         }
                         Some(tray::Action::Exit) => {

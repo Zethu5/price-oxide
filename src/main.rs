@@ -23,6 +23,8 @@ mod trade;
 mod tray;
 #[cfg(windows)]
 mod ui;
+#[cfg(any(windows, test))]
+mod update;
 #[cfg(windows)]
 mod windows;
 

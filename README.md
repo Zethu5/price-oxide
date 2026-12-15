@@ -12,6 +12,8 @@ Price Oxide is a Windows price overlay and desktop reference for Path of Exile 2
 
 Use 64-bit Windows 10 version 2004 or later. No installer or separate assets folder is necessary.
 
+Official releases check for updates at startup and every five minutes. Select **Update** at the bottom right of Settings or in the tray menu when a new version appears. Price Oxide verifies the download before it closes and restarts. Local builds do not check for updates.
+
 ## App tabs
 
 ### Settings
