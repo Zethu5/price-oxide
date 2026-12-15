@@ -82,19 +82,32 @@ mod desktop {
     use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
     pub struct Updates {
-        results: mpsc::Receiver<Option<Available>>,
+        requests: mpsc::Sender<()>,
+        results: mpsc::Receiver<(bool, Result<Option<Available>>)>,
+        checking: bool,
+        status: Option<&'static str>,
         available: Option<Available>,
+        can_install: bool,
         helper: Option<Child>,
     }
 
     impl Updates {
         pub fn start() -> Option<Self> {
-            if !cfg!(feature = "desktop-launcher")
-                || option_env!("PRICE_OXIDE_RELEASE_TAG")
-                    != Some(concat!("v", env!("CARGO_PKG_VERSION")))
-            {
-                return None;
-            }
+            Self::release_build().then(|| Self::new(true))
+        }
+
+        pub fn for_settings() -> Self {
+            Self::new(Self::release_build())
+        }
+
+        fn release_build() -> bool {
+            cfg!(feature = "desktop-launcher")
+                && option_env!("PRICE_OXIDE_RELEASE_TAG")
+                    == Some(concat!("v", env!("CARGO_PKG_VERSION")))
+        }
+
+        fn new(can_install: bool) -> Self {
+            let (requests, receive) = mpsc::channel();
             let (send, results) = mpsc::channel();
             thread::spawn(move || {
                 let agent: ureq::Agent = ureq::Agent::config_builder()
@@ -103,28 +116,76 @@ mod desktop {
                     .user_agent(concat!("price-oxide/", env!("CARGO_PKG_VERSION")))
                     .build()
                     .into();
+                let mut delay = Duration::ZERO;
                 loop {
-                    match check(&agent) {
-                        Ok(found) => {
-                            if send.send(found).is_err() {
-                                break;
-                            }
+                    let manual = if can_install {
+                        match receive.recv_timeout(delay) {
+                            Ok(()) => true,
+                            Err(mpsc::RecvTimeoutError::Timeout) => false,
+                            Err(mpsc::RecvTimeoutError::Disconnected) => break,
                         }
-                        Err(error) => log::debug!("Update check failed: {error}"),
+                    } else if receive.recv().is_ok() {
+                        true
+                    } else {
+                        break;
+                    };
+                    if send.send((manual, check(&agent))).is_err() {
+                        break;
                     }
-                    thread::sleep(Duration::from_secs(5 * 60));
+                    delay = Duration::from_secs(5 * 60);
                 }
             });
-            Some(Self {
+            Self {
+                requests,
                 results,
+                checking: false,
+                status: None,
                 available: None,
+                can_install,
                 helper: None,
-            })
+            }
+        }
+
+        pub fn request_check(&mut self) {
+            self.checking = self.requests.send(()).is_ok();
+            self.status = Some(if self.checking {
+                "Checking for updates…"
+            } else {
+                "Update check failed"
+            });
+        }
+
+        pub fn checking(&self) -> bool {
+            self.checking
+        }
+
+        pub fn status(&self) -> Option<&str> {
+            self.status
+        }
+
+        pub fn can_install(&self) -> bool {
+            self.can_install
         }
 
         pub fn poll(&mut self) {
-            while let Ok(release) = self.results.try_recv() {
-                self.available = release;
+            while let Ok((manual, result)) = self.results.try_recv() {
+                if manual {
+                    self.checking = false;
+                    self.status = match &result {
+                        Ok(None) => Some("No update available"),
+                        Ok(Some(_)) => None,
+                        Err(_) => Some("Update check failed"),
+                    };
+                }
+                match result {
+                    Ok(release) => {
+                        if !manual && !self.checking && release.is_some() {
+                            self.status = None;
+                        }
+                        self.available = release;
+                    }
+                    Err(error) => log::debug!("Update check failed: {error}"),
+                }
             }
             if let Some(helper) = &mut self.helper
                 && !matches!(helper.try_wait(), Ok(None))
@@ -142,7 +203,8 @@ mod desktop {
         }
 
         pub fn install(&mut self) {
-            if !self.busy()
+            if self.can_install
+                && !self.busy()
                 && let Some(release) = &self.available
             {
                 match launch(release) {
@@ -168,6 +230,38 @@ mod desktop {
                 }
             }
         }
+    }
+
+    #[test]
+    fn manual_check_reports_results_and_allows_retry() {
+        let (requests, receive) = mpsc::channel();
+        let (send, results) = mpsc::channel();
+        let mut updates = Updates {
+            requests,
+            results,
+            checking: false,
+            status: None,
+            available: None,
+            can_install: false,
+            helper: None,
+        };
+        updates.request_check();
+        assert_eq!(receive.try_recv(), Ok(()));
+        send.send((false, Ok(None))).unwrap();
+        updates.poll();
+        assert!(updates.checking());
+
+        send.send((true, Err("offline".into()))).unwrap();
+        updates.poll();
+        assert!(!updates.checking());
+        assert_eq!(updates.status(), Some("Update check failed"));
+
+        updates.request_check();
+        assert_eq!(receive.try_recv(), Ok(()));
+        send.send((true, Ok(None))).unwrap();
+        updates.poll();
+        assert!(!updates.checking());
+        assert_eq!(updates.status(), Some("No update available"));
     }
 
     fn check(agent: &ureq::Agent) -> Result<Option<Available>> {
