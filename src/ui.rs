@@ -485,14 +485,24 @@ impl eframe::App for Window {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let updates = &mut self.updates;
                     updates.poll();
+                    let install = updates.can_install();
+                    let action = if install {
+                        "Update now"
+                    } else {
+                        "Check for updates"
+                    };
                     if ui
                         .add_enabled(
                             !updates.checking() && !updates.busy(),
-                            egui::Button::new("Check for updates"),
+                            egui::Button::new(action),
                         )
                         .clicked()
                     {
-                        updates.request_check();
+                        if install {
+                            updates.install();
+                        } else {
+                            updates.request_check();
+                        }
                     }
                     if updates.busy() {
                         caption(ui, "Preparing update…");
@@ -500,11 +510,7 @@ impl eframe::App for Window {
                     } else if let Some(status) = updates.status() {
                         caption(ui, status);
                     } else if let Some(tag) = updates.tag() {
-                        let clicked = updates.can_install() && ui.button("Update").clicked();
                         caption(ui, &format!("Version {tag} available"));
-                        if clicked {
-                            updates.install();
-                        }
                     }
                     if waiting {
                         caption(ui, "Waiting for overlay rates…");

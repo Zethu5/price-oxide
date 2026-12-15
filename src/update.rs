@@ -87,7 +87,6 @@ mod desktop {
         checking: bool,
         status: Option<&'static str>,
         available: Option<Available>,
-        can_install: bool,
         helper: Option<Child>,
     }
 
@@ -106,7 +105,7 @@ mod desktop {
                     == Some(concat!("v", env!("CARGO_PKG_VERSION")))
         }
 
-        fn new(can_install: bool) -> Self {
+        fn new(check_automatically: bool) -> Self {
             let (requests, receive) = mpsc::channel();
             let (send, results) = mpsc::channel();
             thread::spawn(move || {
@@ -118,7 +117,7 @@ mod desktop {
                     .into();
                 let mut delay = Duration::ZERO;
                 loop {
-                    let manual = if can_install {
+                    let manual = if check_automatically {
                         match receive.recv_timeout(delay) {
                             Ok(()) => true,
                             Err(mpsc::RecvTimeoutError::Timeout) => false,
@@ -141,7 +140,6 @@ mod desktop {
                 checking: false,
                 status: None,
                 available: None,
-                can_install,
                 helper: None,
             }
         }
@@ -164,7 +162,15 @@ mod desktop {
         }
 
         pub fn can_install(&self) -> bool {
-            self.can_install
+            self.install_candidate().is_some()
+        }
+
+        fn install_candidate(&self) -> Option<&Available> {
+            if cfg!(feature = "desktop-launcher") && self.status.is_none() {
+                self.available.as_ref()
+            } else {
+                None
+            }
         }
 
         pub fn poll(&mut self) {
@@ -203,9 +209,8 @@ mod desktop {
         }
 
         pub fn install(&mut self) {
-            if self.can_install
-                && !self.busy()
-                && let Some(release) = &self.available
+            if !self.busy()
+                && let Some(release) = self.install_candidate()
             {
                 match launch(release) {
                     Ok(helper) => self.helper = Some(helper),
@@ -242,7 +247,6 @@ mod desktop {
             checking: false,
             status: None,
             available: None,
-            can_install: false,
             helper: None,
         };
         updates.request_check();
@@ -262,6 +266,22 @@ mod desktop {
         updates.poll();
         assert!(!updates.checking());
         assert_eq!(updates.status(), Some("No update available"));
+        assert!(!updates.can_install());
+
+        updates.request_check();
+        send.send((
+            true,
+            Ok(Some(Available {
+                tag: "v2.0.0".into(),
+                url: String::new(),
+                sha256: String::new(),
+                size: 1,
+            })),
+        ))
+        .unwrap();
+        updates.poll();
+        assert_eq!(updates.tag(), Some("v2.0.0"));
+        assert_eq!(updates.can_install(), cfg!(feature = "desktop-launcher"));
     }
 
     fn check(agent: &ureq::Agent) -> Result<Option<Available>> {
