@@ -850,15 +850,6 @@ pub fn run(
                 }
             }
         } else if let Some(game) = enabled.then(foreground_game).flatten() {
-            let mut shown = RECT::default();
-            if active_panel == Some("Ritual")
-                && unsafe { IsWindowVisible(hwnd) != 0 && GetWindowRect(hwnd, &mut shown) != 0 }
-                && pointer_in(shown)
-            {
-                unsafe {
-                    ShowWindow(hwnd, SW_HIDE);
-                }
-            }
             if last.elapsed() >= Duration::from_millis(750) {
                 last = std::time::Instant::now();
                 let shown = scan(
@@ -926,11 +917,6 @@ fn foreground_game() -> Option<HWND> {
             .starts_with("pathofexile")
             .then_some(hwnd)
     }
-}
-
-fn pointer_in(bounds: RECT) -> bool {
-    let mut pointer = POINT::default();
-    unsafe { GetCursorPos(&mut pointer) != 0 && PtInRect(&bounds, pointer) != 0 }
 }
 
 fn capture_game(game: HWND) -> Option<(RgbImage, POINT)> {
@@ -1193,13 +1179,8 @@ fn scan(
     let rewards;
     let (mut bounds, matches, panel) =
         if let Some(grid) = settings.ritual.then(|| reader.locate(&frame)).flatten() {
-            let bounds = grid.bounds();
-            // shortcut: Hide labels on hover. Port tooltip bounds detection for partial display.
-            if pointer_in(place(bounds)) {
-                return None;
-            }
             (
-                bounds,
+                grid.bounds(),
                 reader
                     .scan(&frame, grid)
                     .into_iter()
@@ -1305,9 +1286,7 @@ fn scan(
             inventory.take()?
         };
     let prices = prices?;
-    if unsafe { GetForegroundWindow() } != game
-        || (panel == PricePanel::Ritual && pointer_in(place(bounds)))
-    {
+    if unsafe { GetForegroundWindow() } != game {
         return None;
     }
     if let Some((bag, _, _)) = &inventory {
