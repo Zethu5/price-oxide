@@ -133,6 +133,14 @@ impl Reader {
                     (0.96, -0.025, -0.025),
                     (0.78, 0., 0.),
                 ]
+            } else if item.id.starts_with("Diluted_Liquid_") {
+                // The inventory renders these icons slightly smaller and off center.
+                &[
+                    (1., 0., 0.),
+                    (0.98, -0.01, -0.01),
+                    (0.98, 0., -0.016),
+                    (0.78, 0., 0.),
+                ]
             } else if item.kind == "currency" && w == 1 && h == 1 {
                 &[(1., 0., 0.), (0.78, 0., 0.)]
             } else {
@@ -870,6 +878,25 @@ mod tests {
                 "Expected {name} at inventory slot {i}"
             );
         }
+    }
+
+    #[test]
+    fn reads_diluted_liquid_greed_in_inventory() {
+        let reader = Reader::load().unwrap();
+        let inventory = image::load_from_memory(include_bytes!(
+            "../tests/fixtures/inventory-liquid-greed.png"
+        ))
+        .unwrap()
+        .into_rgb8();
+        let mut frame = RgbImage::new(2560, 1440);
+        imageops::replace(&mut frame, &inventory, 1670, 740);
+        let grid = reader.locate_inventory(&frame).expect("Inventory corner");
+        let matches = reader.scan(&frame, grid);
+        assert!(matches.iter().any(|item| {
+            item.rect == grid.slot(4, 2, 1, 1)
+                && item.name == "Diluted Liquid Greed"
+                && !item.ambiguous
+        }));
     }
 
     #[test]
