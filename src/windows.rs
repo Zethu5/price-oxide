@@ -46,6 +46,7 @@ struct Label {
     text: Vec<u16>,
     color: COLORREF,
     badge: Option<RuneshapeBadge>,
+    inventory_log: Option<String>,
 }
 
 struct RuneshapeBadge {
@@ -1118,6 +1119,7 @@ impl Lookup {
                 text: held.label.encode_utf16().collect(),
                 color: rgb(255, 230, 145),
                 badge: None,
+                inventory_log: None,
             }],
         )
     }
@@ -1266,6 +1268,7 @@ fn scan(
                     text: line.text.encode_utf16().collect(),
                     color: rgb(255, 255, 255),
                     badge: None,
+                    inventory_log: None,
                 })
                 .collect();
             return render(hwnd, game, place(bounds), labels).then_some("Island Rumours");
@@ -1330,7 +1333,7 @@ fn price_labels(
                 let price = candidates
                     .filter_map(|name| book.by_name.get(name).copied())
                     .max_by(f64::total_cmp);
-                return Some((rect, price, true));
+                return Some((rect, name, price, true));
             }
             let gem = name
                 .filter(|_| expedition)
@@ -1347,17 +1350,17 @@ fn price_labels(
             if expedition && price.map_or(gem.is_none(), |value| value < floor) {
                 return None;
             }
-            Some((rect, price, false))
+            Some((rect, name, price, false))
         })
         .collect();
     let top = priced
         .iter()
-        .filter(|(_, _, estimate)| !estimate)
-        .filter_map(|(_, price, _)| price.filter(|value| *value >= floor))
+        .filter(|(_, _, _, estimate)| !estimate)
+        .filter_map(|(_, _, price, _)| price.filter(|value| *value >= floor))
         .max_by(f64::total_cmp);
     priced
         .into_iter()
-        .map(|(rect, price, estimate)| {
+        .map(|(rect, name, price, estimate)| {
             if expedition {
                 let row = RECT {
                     left: px(rect.x - bounds.x),
@@ -1386,6 +1389,7 @@ fn price_labels(
                         best: !estimate && price.is_some() && price == top,
                         estimate,
                     }),
+                    inventory_log: None,
                 };
             }
             let color = match price {
@@ -1409,19 +1413,25 @@ fn price_labels(
                     px(rect.y + rect.h - bounds.y) - 3,
                 )
             };
+            let text = match price {
+                Some(value) if value < floor => "<".into(),
+                Some(value) => book.label(value, &settings.price_unit),
+                None => "?".into(),
+            };
             Label {
                 x,
                 y,
                 centered,
-                text: match price {
-                    Some(value) if value < floor => "<".into(),
-                    Some(value) => book.label(value, &settings.price_unit),
-                    None => "?".into(),
-                }
-                .encode_utf16()
-                .collect(),
+                text: text.encode_utf16().collect(),
                 color,
                 badge: None,
+                inventory_log: (panel == PricePanel::Inventory).then(|| {
+                    let name = name.unwrap_or("ambiguous match");
+                    format!(
+                        "Inventory label at game frame ({}, {}): {name} -> {text} (league: {}).",
+                        rect.x, rect.y, book.league
+                    )
+                }),
             }
         })
         .collect()
@@ -1463,7 +1473,28 @@ fn overlay_labels_apply_the_cutoff_in_the_selected_currency() {
             &prefs,
         )
         .into_iter()
-        .map(|label| {
+        .enumerate()
+        .map(|(index, label)| {
+            if panel == PricePanel::Inventory {
+                let expected = [
+                    "Below -> <",
+                    "At -> 4 Orb of Alchemy",
+                    "Above -> 6 Orb of Alchemy",
+                    "ambiguous match -> ?",
+                ];
+                assert_eq!(
+                    label.inventory_log.as_deref(),
+                    Some(
+                        format!(
+                            "Inventory label at game frame (0, 0): {} (league: Hardcore).",
+                            expected[index]
+                        )
+                        .as_str()
+                    )
+                );
+            } else {
+                assert!(label.inventory_log.is_none());
+            }
             let expected = if panel == PricePanel::Gems {
                 (40, 3, true)
             } else {
@@ -1673,7 +1704,8 @@ fn render(hwnd: HWND, game: HWND, screen: RECT, labels: Vec<Label>) -> bool {
     if labels.is_empty() || unsafe { GetForegroundWindow() } != game {
         return false;
     }
-    LABELS.with(|current| current.replace(labels));
+    let was_visible = unsafe { IsWindowVisible(hwnd) } != 0;
+    let previous = LABELS.with(|current| current.replace(labels));
     unsafe {
         if SetWindowPos(
             hwnd,
@@ -1689,6 +1721,21 @@ fn render(hwnd: HWND, game: HWND, screen: RECT, labels: Vec<Label>) -> bool {
         }
         InvalidateRect(hwnd, null(), 0);
     }
+    LABELS.with(|current| {
+        for entry in current
+            .borrow()
+            .iter()
+            .filter_map(|label| label.inventory_log.as_ref())
+        {
+            if !was_visible
+                || !previous
+                    .iter()
+                    .any(|label| label.inventory_log.as_ref() == Some(entry))
+            {
+                log::debug!("{entry}");
+            }
+        }
+    });
     true
 }
 

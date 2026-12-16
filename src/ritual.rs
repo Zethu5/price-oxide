@@ -369,6 +369,7 @@ impl Reader {
 
     pub fn scan(&self, frame: &RgbImage, grid: Grid) -> Vec<Match<'_>> {
         let rows = grid.2;
+        let bounds = grid.bounds();
         let refs_by_size = if matches!(rows, VENDOR_ROWS | STASH_ROWS) {
             &self.unique_refs
         } else {
@@ -439,7 +440,9 @@ impl Reader {
                             item = self.match_art(frame, rect, refs, &[], thresholds, true);
                         }
                     }
-                    if let Some(item) = item {
+                    if let Some(item) = item
+                        && (rows != INVENTORY_ROWS || !art_crosses_edge(frame, rect, bounds))
+                    {
                         proposals.push(item);
                     }
                 }
@@ -547,6 +550,37 @@ fn vendor_corner(frame: &RgbImage, x: u32, y: u32, minimum: usize) -> bool {
         })
         .count()
         >= minimum
+}
+
+fn art_crosses_edge(frame: &RgbImage, r: Rect, bounds: Rect) -> bool {
+    // Sample beside the grid line to exclude it.
+    // shortcut: This check needs bright art. Use an item boundary detector if dark art causes false matches.
+    [
+        (r.x, r.y, r.h, true, r.x > bounds.x),
+        (r.x + r.w, r.y, r.h, true, r.x + r.w < bounds.x + bounds.w),
+        (r.y, r.x, r.w, false, r.y > bounds.y),
+        (r.y + r.h, r.x, r.w, false, r.y + r.h < bounds.y + bounds.h),
+    ]
+    .into_iter()
+    .any(|(edge, start, len, vertical, inner)| {
+        inner
+            && (edge - 1..=edge + 1).any(|edge| {
+                (start + 6..start + len - 6)
+                    .filter(|&along| {
+                        [edge - 4, edge + 4].into_iter().all(|across| {
+                            let (x, y) = if vertical {
+                                (across, along)
+                            } else {
+                                (along, across)
+                            };
+                            frame[(x, y)].0.iter().all(|&channel| channel >= 30)
+                        })
+                    })
+                    .take(12)
+                    .count()
+                    == 12
+            })
+    })
 }
 
 fn occupied(frame: &RgbImage, r: Rect) -> bool {
@@ -770,6 +804,49 @@ mod tests {
         );
         imageops::replace(&mut padded, &RgbImage::new(160, 40), 53 + 289, 63 + 16);
         assert!(reader.scan_corpse(&padded).is_none());
+    }
+
+    #[test]
+    fn inventory_does_not_price_part_of_an_item() {
+        let reader = Reader::load().unwrap();
+        let mut frame = image::load_from_memory(include_bytes!(
+            "../tests/fixtures/inventory-partial-item.png"
+        ))
+        .unwrap()
+        .into_rgb8();
+        let grid = Grid(5, 8, INVENTORY_ROWS);
+        let belt = grid.slot(7, 2, 2, 1);
+        for x in 4..=6 {
+            let shifted = Grid(x, 8, INVENTORY_ROWS);
+            assert!(art_crosses_edge(
+                &frame,
+                shifted.slot(8, 2, 1, 1),
+                shifted.bounds()
+            ));
+        }
+        let omen = grid.slot(10, 2, 1, 1);
+        let item = reader
+            .items
+            .iter()
+            .find(|item| item.name_en == "Omen of the Blessed")
+            .unwrap();
+        let icon = assets::image(&format!("catalog/{}", item.image))
+            .unwrap()
+            .into_rgba8();
+        let icon = imageops::resize(&icon, omen.w, omen.h, imageops::FilterType::Triangle);
+        let mut slot = RgbaImage::from_pixel(omen.w, omen.h, image::Rgba([5, 5, 25, 255]));
+        imageops::overlay(&mut slot, &icon, 0, 0);
+        let slot = image::DynamicImage::ImageRgba8(slot).into_rgb8();
+        imageops::replace(&mut frame, &slot, omen.x.into(), omen.y.into());
+
+        let matches = reader.scan(&frame, grid);
+        assert!(matches.iter().all(|m| !m.rect.overlaps(belt)));
+        assert!(
+            matches
+                .iter()
+                .any(|m| m.rect == omen && m.name == "Omen of the Blessed" && !m.ambiguous)
+        );
+        assert!(matches.iter().any(|m| m.name == "Birthright Buckle"));
     }
 
     #[test]
