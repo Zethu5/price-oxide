@@ -408,6 +408,9 @@ impl Reader {
                         (0.75, 0.05)
                     } else if w * h == 1 {
                         (0.50, 0.04)
+                    } else if rows == RITUAL_ROWS {
+                        // Dim Ritual art can score below 0.75 and still have a clear match.
+                        (0.65, 0.10)
                     } else {
                         (0.75, 0.10)
                     };
@@ -1085,6 +1088,23 @@ mod tests {
         assert_eq!(matches.len(), 8);
         imageops::replace(&mut frame, &RgbImage::new(80, 32), 434, 255);
         assert!(reader.locate_unique_vendor(&frame).is_none());
+    }
+
+    #[test]
+    fn ritual_boots_do_not_get_prices_for_small_items() {
+        let reader = Reader::load().unwrap();
+        let boots =
+            image::load_from_memory(include_bytes!("../tests/fixtures/ritual-torchoak-step.png"))
+                .unwrap()
+                .into_rgb8();
+        let grid = Grid(15, 11, RITUAL_ROWS);
+        let bounds = grid.bounds();
+        let mut frame = RgbImage::new(bounds.x + bounds.w, bounds.y + bounds.h);
+        imageops::replace(&mut frame, &boots, 0, 0);
+        let matches = reader.scan(&frame, grid);
+        assert_eq!(matches.len(), 1);
+        assert_eq!(matches[0].name, "Torchoak Step");
+        assert_eq!(matches[0].rect, grid.slot(0, 0, 2, 2));
     }
 
     #[test]
