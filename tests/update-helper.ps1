@@ -3,6 +3,7 @@ $helper = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot '../src/update.
 $root = Join-Path ([IO.Path]::GetTempPath()) ('price-oxide-update-test-' + [guid]::NewGuid().ToString('N'))
 $fixture = @'
 function Invoke-WebRequest($Uri, [switch]$UseBasicParsing, $TimeoutSec, $OutFile) {
+    if ($ProgressPreference -ne 'SilentlyContinue') { throw 'Download progress is enabled.' }
     [IO.File]::WriteAllText($OutFile, 'new executable')
 }
 function Start-Process($FilePath, $WorkingDirectory, [switch]$PassThru) {
@@ -37,9 +38,13 @@ try {
         $env:OXIDE_TEST_CASE = $case
         $output = & $engine -NoProfile -NonInteractive -Command ($fixture + "`n" + $helper)
         $code = $LASTEXITCODE
+        $timings = Get-Content -Raw -LiteralPath (Join-Path $folder 'update.log')
+        if ($timings -notmatch '(?m)^Download executable: \d+ ms \(total: \d+ ms\)') { throw "Missing download timing: $case" }
         if ($case -eq 'success') {
+            if ($timings -notmatch '(?m)^Clean up: \d+ ms \(total: \d+ ms\)') { throw 'Missing final timing' }
             if ($code -ne 0 -or [IO.File]::ReadAllText($exe) -ne 'new executable') { throw "Replacement failed: $output" }
         } else {
+            if ($timings -notmatch '(?m)^Update failed: \d+ ms \(total: \d+ ms\)') { throw "Missing failure timing: $case" }
             $expected = if ($case -eq 'checksum') { 'did not pass verification' } else { 'did not open Settings' }
             if ($code -ne 1 -or $output -notlike "*$expected*" -or [IO.File]::ReadAllText($exe) -ne 'old executable') {
                 throw "Recovery failed in $case test: $output"

@@ -1,4 +1,20 @@
 $ErrorActionPreference = 'Stop'
+# The hidden updater does not need PowerShell download progress.
+$ProgressPreference = 'SilentlyContinue'
+$timer = [Diagnostics.Stopwatch]::StartNew()
+$lastMs = 0
+
+function Write-Timing($phase) {
+    if (!$timingLog) { return }
+    $ms = $timer.ElapsedMilliseconds
+    $stepMs = $ms - $script:lastMs
+    $script:lastMs = $ms
+    try {
+        [IO.File]::AppendAllText($timingLog, ('{0}: {1} ms (total: {2} ms){3}' -f $phase, $stepMs, $ms, [Environment]::NewLine))
+    } catch {
+        # A log write failure must not stop the update.
+    }
+}
 
 function Get-AppProcesses {
     $name = [IO.Path]::GetFileNameWithoutExtension($exe)
@@ -48,6 +64,7 @@ function Wait-ForSettings($process) {
 
 $exe = $env:PRICE_OXIDE_UPDATE_EXE
 $lock = $null
+$timingLog = $null
 $stage = $null
 $backup = $null
 $closed = $false
@@ -56,6 +73,13 @@ $ready = $false
 try {
     [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($env:PRICE_OXIDE_UPDATE_LOCK))
     $lock = [IO.File]::Open($env:PRICE_OXIDE_UPDATE_LOCK, 'OpenOrCreate', 'ReadWrite', 'None')
+    try {
+        $path = [IO.Path]::ChangeExtension($env:PRICE_OXIDE_UPDATE_LOCK, 'log')
+        [IO.File]::WriteAllText($path, ('Update started UTC: {0:o}{1}' -f [DateTime]::UtcNow, [Environment]::NewLine))
+        $timingLog = $path
+    } catch {
+        # Continue without a timing log.
+    }
     $native = @'
 [System.Runtime.InteropServices.DllImport(@user32.dll@, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
 public static extern System.IntPtr FindWindow(string name, System.IntPtr title);
@@ -71,22 +95,29 @@ public static extern int GetClassName(System.IntPtr hwnd, System.Text.StringBuil
     [void][IO.Directory]::CreateDirectory($stage)
     $download = [IO.Path]::Combine($stage, 'download.exe')
     $backup = [IO.Path]::Combine($stage, 'previous.exe')
+    Write-Timing 'Prepare updater'
     Invoke-WebRequest -Uri $env:PRICE_OXIDE_UPDATE_URL -UseBasicParsing -TimeoutSec 180 -OutFile $download
+    Write-Timing 'Download executable'
     if ((Get-Item -LiteralPath $download).Length -ne [long]$env:PRICE_OXIDE_UPDATE_SIZE -or
         (Get-FileHash -LiteralPath $download -Algorithm SHA256).Hash -ne $env:PRICE_OXIDE_UPDATE_SHA256) {
         throw 'The downloaded file did not pass verification. The current version was not changed.'
     }
 
+    Write-Timing 'Verify executable'
     $closed = $true
     Close-App
+    Write-Timing 'Close app'
     [IO.File]::Move($exe, $backup)
     [IO.File]::Move($download, $exe)
     $swapped = $true
+    Write-Timing 'Replace executable'
     $started = Start-App
     Wait-ForSettings $started
     $ready = $true
+    Write-Timing 'Restart and wait for Settings'
 } catch {
     $message = $_.Exception.Message
+    Write-Timing 'Update failed'
     try {
         if ($swapped) {
             foreach ($process in @(Get-AppProcesses)) {
@@ -105,6 +136,7 @@ public static extern int GetClassName(System.IntPtr hwnd, System.Text.StringBuil
             $message += [Environment]::NewLine + 'Previous executable: ' + $backup
         }
     }
+    if ($closed) { Write-Timing 'Recovery attempt' }
     Add-Type -AssemblyName System.Windows.Forms
     [void][Windows.Forms.MessageBox]::Show($message, 'Price Oxide Update', 'OK', 'Error')
     exit 1
@@ -112,5 +144,6 @@ public static extern int GetClassName(System.IntPtr hwnd, System.Text.StringBuil
     if ($stage -and ($ready -or ![IO.File]::Exists($backup))) {
         Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
     }
+    if ($ready) { Write-Timing 'Clean up' }
     if ($lock) { $lock.Dispose() }
 }
