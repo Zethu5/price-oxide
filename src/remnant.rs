@@ -152,6 +152,12 @@ const SUPPORT_GEMS: &[&str] = &[
 ];
 
 pub fn gem_market_name(text: &str) -> Option<&str> {
+    if ["Uncut Skill Gem", "Uncut Spirit Gem", "Uncut Support Gem"]
+        .iter()
+        .any(|name| text.eq_ignore_ascii_case(name))
+    {
+        return Some(text);
+    }
     let (kind, name) = text.split_once(':')?;
     let name = name.trim();
     let (catalog, base) = if kind.eq_ignore_ascii_case("Skill") {
@@ -253,6 +259,40 @@ mod tests {
         };
         assert_eq!(panel.badge_bounds(1440).h, 733);
         assert_eq!(panel.badge_bounds(910).h, 720);
+    }
+
+    #[test]
+    fn reads_uncut_spirit_gem_runeshape_row() {
+        let Ok(reader) = Reader::load() else {
+            eprintln!("Windows English OCR not available");
+            return;
+        };
+        let row = image::load_from_memory(include_bytes!(
+            "../tests/fixtures/runeshape-uncut-spirit-gem.png"
+        ))
+        .unwrap()
+        .into_rgb8();
+        let mut frame = RgbImage::new(900, 1000);
+        imageops::replace(&mut frame, &row, 70, 240);
+        let panel = Panel {
+            list: Rect {
+                x: 98,
+                y: 190,
+                w: 670,
+                h: 705,
+            },
+            badge_x: 754,
+            badge_width: 146,
+            row_height: 54,
+            lift: 0,
+        };
+        let rewards = reader.scan(&frame, panel).unwrap();
+        assert!(
+            rewards
+                .iter()
+                .any(|row| row.name == "Uncut Spirit Gem" && row.count == 1),
+            "{rewards:?}"
+        );
     }
 
     #[test]

@@ -996,7 +996,7 @@ impl Window {
                 caption(ui, "Green marks the highest visible Ritual price.");
                 caption(
                     ui,
-                    "Runeshape badges show the total row value. Gold marks the highest value. Named gem rewards without a market value show No price. Rows below the cutoff have no badge.",
+                    "Runeshape badges show the total row value. Gold marks the highest value. Gem rewards without a market value show No price. Rows below the cutoff have no badge.",
                 );
             });
             [scanning, prices]

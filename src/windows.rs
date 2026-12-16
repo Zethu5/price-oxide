@@ -1524,6 +1524,8 @@ fn runeshape_gem_badges_require_a_recipe_and_preserve_level() {
         ("Scouring Flame".into(), 2.),
         ("Grim Pillars".into(), 3.),
         ("Fireball".into(), 4.),
+        ("Uncut Spirit Gem (Level 20)".into(), 5.),
+        ("Uncut Support Gem".into(), 1.),
     ]);
     let rect = Rect {
         x: 0,
@@ -1536,6 +1538,9 @@ fn runeshape_gem_badges_require_a_recipe_and_preserve_level() {
             "Support: Scouring Flame",
             "Skill: Grim Pillars (Level 20)",
             "Skill: Verisium Manifestations",
+            "Uncut Spirit Gem",
+            "Uncut Skill Gem",
+            "Uncut Support Gem",
             "Skill: Fireball",
             "Support: Grim Pillars",
             "Verisium Pile",
@@ -1566,7 +1571,10 @@ fn runeshape_gem_badges_require_a_recipe_and_preserve_level() {
         [
             ("2 div".into(), true),
             ("No price".into(), false),
-            ("No price".into(), false)
+            ("No price".into(), false),
+            ("No price".into(), false),
+            ("No price".into(), false),
+            ("1 div".into(), false)
         ]
     );
 }
