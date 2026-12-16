@@ -103,6 +103,7 @@ pub struct Reader {
     controller: Offset,
     tabs: Vec<Tab>,
     blank: [Tiles; 2],
+    tablet_grid: (Anchor, Anchor),
     #[cfg(windows)]
     gems: (Anchor, Option<Ocr>),
 }
@@ -169,6 +170,10 @@ impl Reader {
             controller: layout.controller_offset,
             tabs,
             blank: [controller?, keyboard?],
+            tablet_grid: (
+                Anchor::load("ui/stash-tablet-grid-top-left.png")?,
+                Anchor::load("ui/stash-tablet-grid-bottom-right.png")?,
+            ),
             #[cfg(windows)]
             gems: (
                 Anchor::load("ui/stash-gems-uncut.png")?,
@@ -232,6 +237,48 @@ impl Reader {
             }
         }
         best.1
+    }
+
+    pub fn scan_tablets<'a>(
+        &self,
+        frame: &RgbImage,
+        art: &'a ritual::Reader,
+    ) -> Option<Reading<'a>> {
+        // shortcut: Match the keyboard grid. Add other layouts when screenshots are available.
+        let (top, bottom) = &self.tablet_grid;
+        let mut best = (0.88, None);
+        top.visit(frame, 0..=120, 260..=420, |x, y, score| {
+            if score > best.0
+                && bottom
+                    .find(frame, x + 787..=x + 791, y + 523..=y + 527, 0.88)
+                    .is_some()
+            {
+                best = (score, Some((x + 14, y + 17)));
+            }
+        });
+        let (x, y) = best.1?;
+        let edge = |n: u32| (647 * n + 5) / 10;
+        let bounds = Rect {
+            x,
+            y,
+            w: edge(12),
+            h: edge(8),
+        };
+        let mut items = Vec::new();
+        for row in 0..8 {
+            for col in 0..12 {
+                let rect = Rect {
+                    x: x + edge(col),
+                    y: y + edge(row),
+                    w: edge(col + 1) - edge(col),
+                    h: edge(row + 1) - edge(row),
+                };
+                if let Some(name) = art.tablet(frame, rect) {
+                    items.push((rect, name));
+                }
+            }
+        }
+        (!items.is_empty()).then_some(Reading { bounds, items })
     }
 
     #[cfg(windows)]
@@ -510,6 +557,32 @@ mod tests {
                 names
             );
         }
+    }
+
+    #[test]
+    fn reads_tablets_in_the_paged_stash_grid() {
+        let reader = Reader::load().unwrap();
+        let art = ritual::Reader::load().unwrap();
+        let crop =
+            image::load_from_memory(include_bytes!("../tests/fixtures/stash-tablet-grid.png"))
+                .unwrap()
+                .into_rgb8();
+        let mut frame = RgbImage::new(2560, 1440);
+        imageops::replace(&mut frame, &crop, 19, 24);
+        let reading = reader.scan_tablets(&frame, &art).expect("Tablet grid");
+        assert_eq!(
+            reading
+                .items
+                .iter()
+                .map(|(r, name)| (r.x, r.y, *name))
+                .collect::<Vec<_>>(),
+            [
+                (76, 339, "Wraeclast Besieged"),
+                (76, 404, "Freedom of Faith")
+            ]
+        );
+        imageops::replace(&mut frame, &RgbImage::new(40, 40), 845, 842);
+        assert!(reader.scan_tablets(&frame, &art).is_none());
     }
 
     #[cfg(windows)]

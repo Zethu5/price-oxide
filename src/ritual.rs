@@ -67,6 +67,8 @@ struct Item {
     id: String,
     name_en: String,
     kind: String,
+    #[serde(default)]
+    art: String,
     image: String,
     width: u32,
     height: u32,
@@ -91,6 +93,7 @@ pub struct Reader {
     refs: BTreeMap<(u32, u32), Vec<Reference>>,
     unique_refs: BTreeMap<(u32, u32), Vec<Reference>>,
     shared_slot: Vec<Reference>,
+    tablet_refs: Vec<Reference>,
 }
 
 impl Reader {
@@ -109,6 +112,7 @@ impl Reader {
         let mut unique_refs = BTreeMap::<_, Vec<_>>::new();
         let mut socket_refs = BTreeMap::<_, Vec<_>>::new();
         let mut shared_slot = Vec::new();
+        let mut tablet_refs = Vec::new();
         for (id, item) in items.iter().enumerate() {
             let (w, h) = (item.width, item.height);
             let grid_size = (1..=4).contains(&w) && (1..=4).contains(&h);
@@ -178,6 +182,9 @@ impl Reader {
                             .or_default()
                             .push(reference.clone());
                     }
+                    if (w, h) == (1, 1) && item.art.contains("/PrecursorTablets/") {
+                        tablet_refs.push(reference.clone());
+                    }
                     refs.entry((w, h)).or_default().push(reference);
                 }
             }
@@ -207,6 +214,7 @@ impl Reader {
             refs,
             unique_refs,
             shared_slot,
+            tablet_refs,
         })
     }
 
@@ -457,6 +465,14 @@ impl Reader {
             }
         }
         found
+    }
+
+    pub fn tablet(&self, frame: &RgbImage, rect: Rect) -> Option<&str> {
+        if !occupied(frame, rect) {
+            return None;
+        }
+        self.match_art(frame, rect, &self.tablet_refs, &[], (0.75, 0.05), false)
+            .map(|item| item.name)
     }
 
     pub fn stash_item(

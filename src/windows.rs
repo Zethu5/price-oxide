@@ -1203,12 +1203,16 @@ fn scan(
                     .collect(),
                 PricePanel::Corpse,
             )
-        } else if let Some((reading, panel)) = settings
-            .stash
+        } else if let Some((reading, panel)) = (settings.stash && prices.is_some())
             .then(|| {
                 stash
                     .scan_gems(&frame, reader)
                     .map(|reading| (reading, PricePanel::Gems))
+                    .or_else(|| {
+                        stash
+                            .scan_tablets(&frame, reader)
+                            .map(|reading| (reading, PricePanel::Stash))
+                    })
                     .or_else(|| {
                         stash
                             .locate(&frame)?
