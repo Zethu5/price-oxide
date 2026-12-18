@@ -50,7 +50,7 @@ Check recent app activity and errors, with the newest entries first.
 
 ## In game
 
-- **Alt+F** toggles prices in your inventory, Ritual Favours, supported stash tabs, unique vendor offers, and Expedition remnants. It also shows Island Rumour ratings.
+- **Alt+F** toggles prices in your inventory, Ritual Favours, supported stash tabs, unique vendor offers, and Expedition remnants. It also shows Island Rumour ratings and possible loot above Trial of the Sekhemas cache titles.
 - Standard 12×12 keyboard stash tabs show prices for unique items that Price Oxide recognizes by their artwork.
 - Enable **Stash and inventory** to scan the **Corpse** panel and unique items in the **Buy or Sell** panel.
 - A `?` in the **Corpse** panel marks an item without a reliable price. Other equipment slots are not scanned.
@@ -58,7 +58,7 @@ Check recent app activity and errors, with the newest entries first.
 - Inventory prices apply to one item, not the full stack. A `?` can mark an icon shared by several items.
 - **Ctrl+Shift+F10** checks the price of a waystone or tablet under the pointer. Use the standard tooltip size.
 - In the Gem Stash tab, sort by **Gem Level**. The overlay prices uncut gems in the first row below each visible level heading.
-- Use windowed or borderless mode. Expedition, Island Rumours, the Gem Stash tab, and tooltip pricing require Windows **English (United States)** text recognition.
+- Use windowed or borderless mode. Expedition, Island Rumours, the Gem Stash tab, tooltip pricing, and Sekhemas cache captions require Windows **English (United States)** text recognition.
 - Right-click the tray icon to refresh prices or exit.
 
 ## Publish a release

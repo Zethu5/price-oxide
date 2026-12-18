@@ -15,6 +15,8 @@ mod remnant;
 mod ritual;
 #[cfg(windows)]
 mod rumours;
+#[cfg(windows)]
+mod sekhemas;
 mod settings;
 #[cfg(any(windows, test))]
 mod stash;

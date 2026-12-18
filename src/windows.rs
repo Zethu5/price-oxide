@@ -1,10 +1,11 @@
 use crate::{
     Result,
     market::{Prices, REFRESH_INTERVAL},
+    ocr::Ocr,
     profiles::TooltipReader,
     remnant,
     ritual::{Reader, Rect},
-    rumours,
+    rumours, sekhemas,
     settings::{self, Settings},
     stash, trade, tray,
 };
@@ -651,6 +652,9 @@ pub fn run(
     let mut rumour_sender = Some(send);
     println!("Loading prices. Alt+F toggles the overlay. Ctrl+C exits.");
     let mut enabled = settings.auto_scan;
+    let cache_ocr = Ocr::english()
+        .inspect_err(|error| log::warn!("Sekhemas cache hints need Windows English OCR: {error}"))
+        .ok();
     let mut active_panel = None;
     #[cfg(feature = "desktop-launcher")]
     let _ready = tray::InstanceOwner::register(OVERLAY_READY).ok();
@@ -857,7 +861,7 @@ pub fn run(
                     hwnd,
                     game,
                     (&reader, &stash),
-                    remnant.as_ref(),
+                    (remnant.as_ref(), cache_ocr.as_ref()),
                     rumours
                         .as_ref()
                         .zip(ratings.as_ref())
@@ -1154,7 +1158,7 @@ fn scan(
     hwnd: HWND,
     game: HWND,
     (reader, stash): (&Reader, &stash::Reader),
-    remnant: Option<&remnant::Reader>,
+    (remnant, cache_ocr): (Option<&remnant::Reader>, Option<&Ocr>),
     rumours: Option<(&rumours::Reader, &rumours::Ratings)>,
     prices: Option<&Prices>,
     settings: &Settings,
@@ -1289,8 +1293,35 @@ fn scan(
             .flatten()
         {
             (bounds, items, PricePanel::UniqueVendor)
+        } else if let Some(inventory) = inventory.take() {
+            inventory
         } else {
-            inventory.take()?
+            let hints = sekhemas::scan(cache_ocr?, &frame).ok()?;
+            let width = px(frame.width());
+            let height = label_font_height(game);
+            let labels = hints
+                .into_iter()
+                .filter_map(|hint| {
+                    let y = px(hint.above) - height - 4;
+                    let margin = (hint.text.chars().count() as i32 * height / 3).min(width / 2);
+                    (y >= 0).then(|| Label {
+                        x: px(hint.x).clamp(margin, width - margin),
+                        y,
+                        centered: true,
+                        text: hint.text.encode_utf16().collect(),
+                        color: rgb(240, 239, 235),
+                        badge: None,
+                        inventory_log: None,
+                    })
+                })
+                .collect();
+            let screen = place(Rect {
+                x: 0,
+                y: 0,
+                w: frame.width(),
+                h: frame.height(),
+            });
+            return render(hwnd, game, screen, labels).then_some("Sekhemas cache");
         };
     let prices = prices?;
     if unsafe { GetForegroundWindow() } != game {
@@ -1956,6 +1987,10 @@ fn paint_runeshape_badge(dc: HDC, label: &Label, badge: &RuneshapeBadge, limit: 
     }
 }
 
+fn label_font_height(hwnd: HWND) -> i32 {
+    (unsafe { GetDpiForWindow(hwnd) }.max(96) as i32 * 16 / 96).clamp(12, 24)
+}
+
 unsafe extern "system" fn paint(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     unsafe {
         match msg {
@@ -1981,7 +2016,7 @@ unsafe extern "system" fn paint(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> L
                 let mut rect = RECT::default();
                 GetClientRect(hwnd, &mut rect);
                 FillRect(dc, &rect, GetStockObject(BLACK_BRUSH));
-                let height = ((GetDpiForWindow(hwnd).max(96) * 16 / 96) as i32).clamp(12, 24);
+                let height = label_font_height(hwnd);
                 let font = CreateFontW(
                     -height,
                     0,

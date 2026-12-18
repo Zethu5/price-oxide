@@ -3,7 +3,7 @@ use image::RgbImage;
 use windows::{
     Globalization::Language,
     Graphics::Imaging::{BitmapPixelFormat, SoftwareBitmap},
-    Media::Ocr::OcrEngine,
+    Media::Ocr::{OcrEngine, OcrResult},
     Storage::Streams::DataWriter,
     Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize, RoUninitialize},
     core::HSTRING,
@@ -27,6 +27,14 @@ pub struct Line {
     pub right: f32,
 }
 
+pub struct Word {
+    pub text: String,
+    pub left: f32,
+    pub top: f32,
+    pub right: f32,
+    pub bottom: f32,
+}
+
 impl Ocr {
     pub fn english() -> Result<Self> {
         unsafe { RoInitialize(RO_INIT_MULTITHREADED) }?;
@@ -40,7 +48,7 @@ impl Ocr {
         })
     }
 
-    pub fn read(&self, image: &RgbImage) -> Result<Vec<Line>> {
+    fn recognize(&self, image: &RgbImage) -> Result<OcrResult> {
         let pixels: Vec<_> = image
             .pixels()
             .flat_map(|p| [p[2], p[1], p[0], 255])
@@ -53,7 +61,30 @@ impl Ocr {
             image.width() as i32,
             image.height() as i32,
         )?;
-        let result = self.engine.RecognizeAsync(&bitmap)?.join()?;
+        Ok(self.engine.RecognizeAsync(&bitmap)?.join()?)
+    }
+
+    pub fn words(&self, image: &RgbImage) -> Result<Vec<Vec<Word>>> {
+        let mut lines = Vec::new();
+        for line in self.recognize(image)?.Lines()? {
+            let mut words = Vec::new();
+            for word in line.Words()? {
+                let r = word.BoundingRect()?;
+                words.push(Word {
+                    text: word.Text()?.to_string_lossy(),
+                    left: r.X,
+                    top: r.Y,
+                    right: r.X + r.Width,
+                    bottom: r.Y + r.Height,
+                });
+            }
+            lines.push(words);
+        }
+        Ok(lines)
+    }
+
+    pub fn read(&self, image: &RgbImage) -> Result<Vec<Line>> {
+        let result = self.recognize(image)?;
         let mut lines = Vec::new();
         for line in result.Lines()? {
             let (mut top, mut bottom, mut right) = (f32::INFINITY, 0f32, 0f32);
