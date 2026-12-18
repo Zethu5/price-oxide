@@ -116,62 +116,21 @@ impl Reader {
     }
 }
 
-// Named gem rewards in https://poe2db.tw/us/Runeshape_Combinations#Gems
-const SKILL_GEMS: &[&str] = &[
-    "Animus Exchange",
-    "Animus Splinters",
-    "Bitter Dead",
-    "Conductive Runes",
-    "Detonate Living",
-    "Eternal March",
-    "Explosive Transmutation",
-    "Fragments Of The Past",
-    "Frostflame Nova",
-    "Grim Pillars",
-    "Hollow Shell",
-    "Leylines",
-    "Powered by Verisium",
-    "Rain of Blades",
-    "Remnants of Kalguur",
-    "Repulsion",
-    "Runic Reprieve",
-    "Skyfall",
-    "Triskelion Cascade",
-    "Verisium Manifestations",
-    "Voltaic Barrier",
-    "Wardbound Minions",
-];
-const SUPPORT_GEMS: &[&str] = &[
-    "Concussive Runes",
-    "Fist Of Kalguur",
-    "Healing Runes",
-    "Runeforged Blades",
-    "Runic Extraction",
-    "Runic Infusion",
-    "Scouring Flame",
-];
+// Kind, reward, quantity, area level, and runes from PoE2DB Runeshape Combinations.
+const RECIPES: &str = include_str!("remnant/recipes.tsv");
 
-pub fn gem_market_name(text: &str) -> Option<&str> {
-    if ["Uncut Skill Gem", "Uncut Spirit Gem", "Uncut Support Gem"]
-        .iter()
-        .any(|name| text.eq_ignore_ascii_case(name))
-    {
-        return Some(text);
-    }
-    let (kind, name) = text.split_once(':')?;
-    let name = name.trim();
-    let (catalog, base) = if kind.eq_ignore_ascii_case("Skill") {
-        let base = name.strip_suffix(" (Level 20)").unwrap_or(name);
-        (SKILL_GEMS, base)
-    } else if kind.eq_ignore_ascii_case("Support") {
-        (SUPPORT_GEMS, name)
-    } else {
-        return None;
-    };
-    catalog
-        .iter()
-        .any(|gem| gem.eq_ignore_ascii_case(base))
-        .then_some(name)
+pub fn reward_market_name(text: &str) -> Option<&'static str> {
+    let (prefix, name) = text.split_once(':').map_or((None, text), |(prefix, name)| {
+        (Some(prefix.trim()), name.trim())
+    });
+    RECIPES.lines().find_map(|recipe| {
+        let mut fields = recipe.split('\t');
+        let kind = fields.next()?;
+        let reward = fields.next()?;
+        (prefix.is_none_or(|prefix| prefix.eq_ignore_ascii_case(kind))
+            && reward.eq_ignore_ascii_case(name))
+        .then_some(reward)
+    })
 }
 
 pub fn unique_candidates(text: &str) -> Option<impl Iterator<Item = &'static str>> {
@@ -228,6 +187,37 @@ mod tests {
         assert_eq!(parse("3 × Chaos Orb"), (3, "Chaos Orb"));
         assert_eq!(parse("Exalted Orb"), (1, "Exalted Orb"));
         assert_eq!(parse("0x Regal Orb"), (1, "0x Regal Orb"));
+    }
+
+    #[test]
+    fn recognizes_the_rewards_of_all_catalogued_runeshape_recipes() {
+        let mut recipes = std::collections::HashSet::new();
+        for recipe in RECIPES.lines() {
+            assert!(recipes.insert(recipe), "Duplicate recipe: {recipe}");
+            let fields: Vec<_> = recipe.split('\t').collect();
+            let [kind, reward, quantity, area_level, runes] = fields.as_slice() else {
+                panic!("Invalid recipe: {recipe}");
+            };
+            assert!(area_level.starts_with("Lv"));
+            assert!((2..=10).contains(&runes.split_whitespace().count()));
+            let row = match *kind {
+                "Skill" | "Support" => format!("{kind}: {reward}"),
+                _ => format!("{quantity}x {reward}"),
+            };
+            let (count, name) = parse(&row);
+            assert_eq!(count, quantity.parse::<u16>().unwrap(), "{row}");
+            if *kind == "Uniques" {
+                assert!(unique_candidates(name).is_some(), "{row}");
+            } else {
+                assert_eq!(reward_market_name(name), Some(*reward), "{row}");
+            }
+        }
+        assert_eq!(recipes.len(), 324);
+        assert_eq!(
+            reward_market_name("Grim Pillars (Level 20)"),
+            Some("Grim Pillars (Level 20)")
+        );
+        assert_eq!(reward_market_name("Support: Grim Pillars"), None);
     }
 
     #[test]

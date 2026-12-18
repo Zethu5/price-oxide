@@ -1339,19 +1339,19 @@ fn price_labels(
                     .max_by(f64::total_cmp);
                 return Some((rect, name, price, true));
             }
-            let gem = name
+            let reward = name
                 .filter(|_| expedition)
-                .and_then(remnant::gem_market_name);
+                .and_then(remnant::reward_market_name);
             let price = name
                 .and_then(|name| {
                     if expedition {
-                        book.match_text(gem.unwrap_or(name))
+                        book.match_text(reward.unwrap_or(name))
                     } else {
                         book.by_name.get(name).copied()
                     }
                 })
                 .map(|value| value * f64::from(count));
-            if expedition && price.map_or(gem.is_none(), |value| value < floor) {
+            if expedition && price.map_or(reward.is_none(), |value| value < floor) {
                 return None;
             }
             Some((rect, name, price, false))
@@ -1553,7 +1553,7 @@ fn overlay_labels_apply_the_cutoff_in_the_selected_currency() {
 
 #[cfg(test)]
 #[test]
-fn runeshape_gem_badges_require_a_recipe_and_preserve_level() {
+fn runeshape_badges_show_known_rewards_without_prices_and_preserve_level() {
     let mut book = Prices::default();
     book.by_name.extend([
         ("Scouring Flame".into(), 2.),
@@ -1561,6 +1561,7 @@ fn runeshape_gem_badges_require_a_recipe_and_preserve_level() {
         ("Fireball".into(), 4.),
         ("Uncut Spirit Gem (Level 20)".into(), 5.),
         ("Uncut Support Gem".into(), 1.),
+        ("Orb of Augmentation".into(), 0.001),
     ]);
     let rect = Rect {
         x: 0,
@@ -1579,6 +1580,10 @@ fn runeshape_gem_badges_require_a_recipe_and_preserve_level() {
             "Skill: Fireball",
             "Support: Grim Pillars",
             "Verisium Pile",
+            "Random Currency",
+            "Medved's Boon",
+            "Orb of Augmentation",
+            "Not a reward",
         ]
         .into_iter()
         .map(|name| (rect, Some(name), 1))
@@ -1589,6 +1594,7 @@ fn runeshape_gem_badges_require_a_recipe_and_preserve_level() {
         &book,
         &Settings {
             price_unit: "div".into(),
+            floor_divine: 0.01,
             ..Settings::default()
         },
     );
@@ -1609,7 +1615,10 @@ fn runeshape_gem_badges_require_a_recipe_and_preserve_level() {
             ("No price".into(), false),
             ("No price".into(), false),
             ("No price".into(), false),
-            ("1 div".into(), false)
+            ("1 div".into(), false),
+            ("No price".into(), false),
+            ("No price".into(), false),
+            ("No price".into(), false),
         ]
     );
 }

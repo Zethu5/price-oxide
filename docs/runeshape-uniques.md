@@ -1,4 +1,10 @@
-# Runeshape unique estimates
+# Runeshape reward detection
+
+[`recipes.tsv`](../src/remnant/recipes.tsv) lists all 324 recipe entries in [PoE2DB](https://poe2db.tw/us/Runeshape_Combinations), including entries that repeat a rune sequence at different area levels. The columns are reward type, reward name, quantity, area level, and rune sequence.
+
+The overlay reads the reward text. It does not read the rune icons or use them to infer a gem level. Known rewards without a market price show `No price`. The price floor still hides prices below the configured minimum.
+
+## Unique estimates
 
 Price Oxide checks the current league price of each candidate in [`unique_items.rs`](../src/remnant/unique_items.rs). It uses the highest available price. Unique estimates do not count toward the gold highlight.
 
