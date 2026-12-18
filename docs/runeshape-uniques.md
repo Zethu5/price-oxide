@@ -4,7 +4,7 @@ Price Oxide checks the current league price of each candidate in [`unique_items.
 
 The PoE 2 1.0 catalog covers all 22 named equipment reward types. Jewellery uses the ring and amulet lists. One-hand and two-hand maces use separate lists. The catalog does not apply an area-level filter.
 
-The game data does not identify the exact pool of named items for each recipe. The catalog treats listed equipment without a known special source as a world-drop candidate. An unlisted restriction can make an estimate too high. Rare Unique Item and Very Rare Unique Item have no estimate because their pool rules are not documented.
+The game data does not identify the exact pool of named items for each recipe. The catalog treats listed equipment without a known special source as a world-drop candidate. An unlisted restriction can make an estimate too high. Price Oxide shows `No estimate` for Rare Unique Item and Very Rare Unique Item because their drop pools are not documented.
 
 ## Catalog sources
 

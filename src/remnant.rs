@@ -181,7 +181,12 @@ pub fn unique_candidates(text: &str) -> Option<impl Iterator<Item = &'static str
             .find_map(|&(row, items)| text.eq_ignore_ascii_case(row).then_some(items))
     };
     // shortcut: Use world-drop candidates until named Runeshape pools are available.
-    let groups = if text.eq_ignore_ascii_case("Unique Jewellery") {
+    let groups: [&[_]; 2] = if ["Rare Unique Item", "Very Rare Unique Item"]
+        .iter()
+        .any(|row| text.eq_ignore_ascii_case(row))
+    {
+        [&[], &[]]
+    } else if text.eq_ignore_ascii_case("Unique Jewellery") {
         [find("Unique Ring")?, find("Unique Amulet")?]
     } else {
         [find(text)?, &[]]
@@ -239,7 +244,6 @@ mod tests {
         assert!(jewellery.contains(&"Dream Fragments"));
         assert!(jewellery.contains(&"Astramentis"));
         assert!(!jewellery.contains(&"Headhunter"));
-        assert!(unique_candidates("Rare Unique Item").is_none());
         assert!(!names.contains("Runeseeker's Call"));
     }
 
@@ -262,18 +266,25 @@ mod tests {
     }
 
     #[test]
-    fn reads_uncut_spirit_gem_runeshape_row() {
+    fn reads_runeshape_reward_rows() {
         let Ok(reader) = Reader::load() else {
             eprintln!("Windows English OCR not available");
             return;
         };
-        let row = image::load_from_memory(include_bytes!(
-            "../tests/fixtures/runeshape-uncut-spirit-gem.png"
-        ))
-        .unwrap()
-        .into_rgb8();
         let mut frame = RgbImage::new(900, 1000);
-        imageops::replace(&mut frame, &row, 70, 240);
+        for (bytes, y) in [
+            (
+                include_bytes!("../tests/fixtures/runeshape-uncut-spirit-gem.png").as_slice(),
+                240,
+            ),
+            (
+                include_bytes!("../tests/fixtures/runeshape-rare-unique-item.png").as_slice(),
+                340,
+            ),
+        ] {
+            let row = image::load_from_memory(bytes).unwrap().into_rgb8();
+            imageops::replace(&mut frame, &row, 70, y);
+        }
         let panel = Panel {
             list: Rect {
                 x: 98,
@@ -287,12 +298,12 @@ mod tests {
             lift: 0,
         };
         let rewards = reader.scan(&frame, panel).unwrap();
-        assert!(
-            rewards
-                .iter()
-                .any(|row| row.name == "Uncut Spirit Gem" && row.count == 1),
-            "{rewards:?}"
-        );
+        for name in ["Uncut Spirit Gem", "Rare Unique Item"] {
+            assert!(
+                rewards.iter().any(|row| row.name == name && row.count == 1),
+                "Missing {name}: {rewards:?}"
+            );
+        }
     }
 
     #[test]

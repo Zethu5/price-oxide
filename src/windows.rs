@@ -1658,6 +1658,8 @@ fn runeshape_unique_estimates_do_not_compete_with_regular_prices() {
             "Unique Belt",
             "Unique One Hand Mace",
             "Unique Two Hand Mace",
+            "Rare Unique Item",
+            "Very Rare Unique Item",
             "Celestial Alloy",
         ]
         .into_iter()
@@ -1699,6 +1701,8 @@ fn runeshape_unique_estimates_do_not_compete_with_regular_prices() {
             ("Up to 40 div".into(), true, false),
             ("Up to 9 div".into(), true, false),
             ("Up to 12 div".into(), true, false),
+            ("No estimate".into(), true, false),
+            ("No estimate".into(), true, false),
             ("1 div".into(), false, true),
         ]
     );
