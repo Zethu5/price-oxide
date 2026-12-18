@@ -123,10 +123,18 @@ pub fn reward_market_name(text: &str) -> Option<&'static str> {
     let (prefix, name) = text.split_once(':').map_or((None, text), |(prefix, name)| {
         (Some(prefix.trim()), name.trim())
     });
+    let level_20_skill = prefix.is_some_and(|prefix| prefix.eq_ignore_ascii_case("Skill Level 20"));
     RECIPES.lines().find_map(|recipe| {
         let mut fields = recipe.split('\t');
         let kind = fields.next()?;
         let reward = fields.next()?;
+        if level_20_skill {
+            return (kind == "Skill"
+                && reward
+                    .strip_suffix(" (Level 20)")
+                    .is_some_and(|base| base.eq_ignore_ascii_case(name)))
+            .then_some(reward);
+        }
         (prefix.is_none_or(|prefix| prefix.eq_ignore_ascii_case(kind))
             && reward.eq_ignore_ascii_case(name))
         .then_some(reward)
@@ -218,6 +226,11 @@ mod tests {
             Some("Grim Pillars (Level 20)")
         );
         assert_eq!(reward_market_name("Support: Grim Pillars"), None);
+        assert_eq!(reward_market_name("Skill Level 19: Grim Pillars"), None);
+        assert_eq!(
+            reward_market_name("Skill Level 20: Thaumaturgic Flux"),
+            None
+        );
     }
 
     #[test]
@@ -294,6 +307,49 @@ mod tests {
                 "Missing {name}: {rewards:?}"
             );
         }
+    }
+
+    #[test]
+    fn recognizes_level_20_skill_rows_from_the_guide() {
+        let Ok(reader) = Reader::load() else {
+            eprintln!("Windows English OCR not available");
+            return;
+        };
+        let rows =
+            image::load_from_memory(include_bytes!("../tests/fixtures/runeshape-level-20.png"))
+                .unwrap()
+                .into_rgb8();
+        let mut frame = RgbImage::new(900, 1000);
+        imageops::replace(&mut frame, &rows, 70, 240);
+        let panel = Panel {
+            list: Rect {
+                x: 98,
+                y: 190,
+                w: 670,
+                h: 705,
+            },
+            badge_x: 754,
+            badge_width: 146,
+            row_height: 54,
+            lift: 0,
+        };
+        let rewards = reader.scan(&frame, panel).unwrap();
+        let names: Vec<_> = rewards
+            .iter()
+            .filter_map(|row| reward_market_name(&row.name))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "Conductive Runes (Level 20)",
+                "Repulsion (Level 20)",
+                "Frostflame Nova (Level 20)",
+                "Fragments Of The Past (Level 20)",
+                "Eternal March (Level 20)",
+                "Detonate Living (Level 20)",
+            ],
+            "OCR rows: {rewards:?}"
+        );
     }
 
     #[test]
