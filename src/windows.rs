@@ -1171,13 +1171,21 @@ fn scan(
         right: origin.x + px(bounds.x + bounds.w),
         bottom: origin.y + px(bounds.y + bounds.h),
     };
+    let grid_item = |rect, name, ambiguous: bool| {
+        (
+            rect,
+            (!ambiguous).then_some(name),
+            1,
+            reader.has_corner_marker(name),
+        )
+    };
     let mut inventory = (settings.stash && prices.is_some())
         .then(|| {
             let grid = reader.locate_inventory(&frame)?;
             let items: Vec<_> = reader
                 .scan(&frame, grid)
                 .into_iter()
-                .map(|m| (m.rect, (!m.ambiguous).then_some(m.name), 1))
+                .map(|m| grid_item(m.rect, m.name, m.ambiguous))
                 .collect();
             (!items.is_empty()).then_some((grid.bounds(), items, PricePanel::Inventory))
         })
@@ -1190,7 +1198,7 @@ fn scan(
                 reader
                     .scan(&frame, grid)
                     .into_iter()
-                    .map(|m| (m.rect, Some(m.name), 1))
+                    .map(|m| grid_item(m.rect, m.name, false))
                     .collect::<Vec<_>>(),
                 PricePanel::Ritual,
             )
@@ -1203,7 +1211,14 @@ fn scan(
                 bounds,
                 items
                     .into_iter()
-                    .map(|(rect, name)| (rect, name, 1))
+                    .map(|(rect, name)| {
+                        (
+                            rect,
+                            name,
+                            1,
+                            name.is_some_and(|name| reader.has_corner_marker(name)),
+                        )
+                    })
                     .collect(),
                 PricePanel::Corpse,
             )
@@ -1231,7 +1246,7 @@ fn scan(
                 reading
                     .items
                     .into_iter()
-                    .map(|(rect, name)| (rect, Some(name), 1))
+                    .map(|(rect, name)| grid_item(rect, name, false))
                     .collect(),
                 panel,
             )
@@ -1241,7 +1256,7 @@ fn scan(
                 let items: Vec<_> = reader
                     .scan(&frame, grid)
                     .into_iter()
-                    .map(|m| (m.rect, (!m.ambiguous).then_some(m.name), 1))
+                    .map(|m| grid_item(m.rect, m.name, m.ambiguous))
                     .collect();
                 (!items.is_empty()).then_some((grid.bounds(), items))
             })
@@ -1257,7 +1272,7 @@ fn scan(
                 panel.badge_bounds(frame.height()),
                 rewards
                     .iter()
-                    .map(|row| (row.rect, Some(row.name.as_str()), row.count))
+                    .map(|row| (row.rect, Some(row.name.as_str()), row.count, false))
                     .collect(),
                 PricePanel::Expedition,
             )
@@ -1286,7 +1301,7 @@ fn scan(
                 let items: Vec<_> = reader
                     .scan(&frame, grid)
                     .into_iter()
-                    .map(|m| (m.rect, (!m.ambiguous).then_some(m.name), 1))
+                    .map(|m| grid_item(m.rect, m.name, m.ambiguous))
                     .collect();
                 (!items.is_empty()).then_some((grid.bounds(), items))
             })
@@ -1352,7 +1367,7 @@ fn scan(
 }
 
 fn price_labels(
-    matches: Vec<(Rect, Option<&str>, u16)>,
+    matches: Vec<(Rect, Option<&str>, u16, bool)>,
     bounds: Rect,
     px: impl Fn(u32) -> i32,
     panel: PricePanel,
@@ -1363,12 +1378,12 @@ fn price_labels(
     let expedition = panel == PricePanel::Expedition;
     let priced: Vec<_> = matches
         .into_iter()
-        .filter_map(|(rect, name, count)| {
+        .filter_map(|(rect, name, count, corner_marker)| {
             if expedition && let Some(candidates) = name.and_then(remnant::unique_candidates) {
                 let price = candidates
                     .filter_map(|name| book.by_name.get(name).copied())
                     .max_by(f64::total_cmp);
-                return Some((rect, name, price, true));
+                return Some((rect, name, price, true, corner_marker));
             }
             let reward = name
                 .filter(|_| expedition)
@@ -1385,17 +1400,17 @@ fn price_labels(
             if expedition && price.map_or(reward.is_none(), |value| value < floor) {
                 return None;
             }
-            Some((rect, name, price, false))
+            Some((rect, name, price, false, corner_marker))
         })
         .collect();
     let top = priced
         .iter()
-        .filter(|(_, _, _, estimate)| !estimate)
-        .filter_map(|(_, _, price, _)| price.filter(|value| *value >= floor))
+        .filter(|(_, _, _, estimate, _)| !estimate)
+        .filter_map(|(_, _, price, _, _)| price.filter(|value| *value >= floor))
         .max_by(f64::total_cmp);
     priced
         .into_iter()
-        .map(|(rect, name, price, estimate)| {
+        .map(|(rect, name, price, estimate, corner_marker)| {
             if expedition {
                 let row = RECT {
                     left: px(rect.x - bounds.x),
@@ -1436,7 +1451,7 @@ fn price_labels(
                 Some(value) if value < 0.02 || value < floor => rgb(200, 200, 200),
                 _ => rgb(255, 255, 255),
             };
-            let centered = panel == PricePanel::Gems;
+            let centered = panel == PricePanel::Gems || corner_marker;
             let (x, y) = if centered {
                 (
                     px(rect.x + rect.w / 2 - bounds.x),
@@ -1474,6 +1489,66 @@ fn price_labels(
 
 #[cfg(test)]
 #[test]
+fn overlay_prices_leave_item_counters_visible() {
+    let reader = Reader::load().unwrap();
+    let rect = Rect {
+        x: 12,
+        y: 20,
+        w: 70,
+        h: 70,
+    };
+    let candidates = [
+        ("Uncut Support Gem (Level 5)", true, true),
+        ("Uncut Skill Gem (Level 20)", true, false),
+        ("Uncut Spirit Gem (Level 20)", true, false),
+        ("Waystone (Tier 15)", true, false),
+        ("Thaumaturgic Flux (Level 10)", true, false),
+        ("The Grand Project", true, false),
+        ("Tabula Rasa", false, false),
+        ("Quill Rain", false, false),
+        ("Divine Orb", false, false),
+    ];
+    let mut book = Prices::default();
+    for (name, top, _) in candidates {
+        assert_eq!(reader.has_corner_marker(name), top, "{name}");
+        book.by_name.insert(name.into(), 2.);
+    }
+    for panel in [PricePanel::Inventory, PricePanel::Stash, PricePanel::Ritual] {
+        let labels = price_labels(
+            candidates
+                .iter()
+                .map(|&(name, _, ambiguous)| {
+                    (
+                        rect,
+                        (!ambiguous).then_some(name),
+                        1,
+                        reader.has_corner_marker(name),
+                    )
+                })
+                .collect(),
+            rect,
+            |n| n as i32,
+            panel,
+            &book,
+            &Settings {
+                price_unit: "div".into(),
+                ..Settings::default()
+            },
+        );
+        assert_eq!(labels.len(), candidates.len());
+        for (label, (name, top, ambiguous)) in labels.iter().zip(candidates) {
+            let expected = if top { (35, 3, true) } else { (67, 67, false) };
+            assert_eq!((label.x, label.y, label.centered), expected, "{name}");
+            assert_eq!(
+                String::from_utf16(&label.text).unwrap(),
+                if ambiguous { "?" } else { "2 div" }
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
 fn overlay_labels_apply_the_cutoff_in_the_selected_currency() {
     let mut book: Prices = serde_json::from_str(
         r#"{"league":"Hardcore","ex_per_div":40,"currency":{"Orb of Alchemy":0.125}}"#,
@@ -1496,10 +1571,10 @@ fn overlay_labels_apply_the_cutoff_in_the_selected_currency() {
     let labels = |panel| {
         price_labels(
             vec![
-                (rect, Some("Below"), 1),
-                (rect, Some("At"), 1),
-                (rect, Some("Above"), 1),
-                (rect, None, 1),
+                (rect, Some("Below"), 1, false),
+                (rect, Some("At"), 1, false),
+                (rect, Some("Above"), 1, false),
+                (rect, None, 1, false),
             ],
             rect,
             |n| n as i32,
@@ -1554,11 +1629,11 @@ fn overlay_labels_apply_the_cutoff_in_the_selected_currency() {
     }
     let badges = price_labels(
         vec![
-            (rect, Some("Below"), 1),
-            (rect, Some("At"), 2),
-            (rect, Some("Above"), 1),
-            (rect, Some("Below"), 4),
-            (rect, None, 1),
+            (rect, Some("Below"), 1, false),
+            (rect, Some("At"), 2, false),
+            (rect, Some("Above"), 1, false),
+            (rect, Some("Below"), 4, false),
+            (rect, None, 1, false),
         ],
         rect,
         |n| n as i32 * 2,
@@ -1617,7 +1692,7 @@ fn runeshape_badges_show_known_rewards_without_prices_and_preserve_level() {
             "Not a reward",
         ]
         .into_iter()
-        .map(|name| (rect, Some(name), 1))
+        .map(|name| (rect, Some(name), 1, false))
         .collect(),
         rect,
         |n| n as i32,
@@ -1703,7 +1778,7 @@ fn runeshape_unique_estimates_do_not_compete_with_regular_prices() {
             "Celestial Alloy",
         ]
         .into_iter()
-        .map(|name| (rect, Some(name), 1))
+        .map(|name| (rect, Some(name), 1, false))
         .collect(),
         rect,
         |n| n as i32,

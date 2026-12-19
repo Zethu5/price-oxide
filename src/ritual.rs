@@ -467,6 +467,19 @@ impl Reader {
         found
     }
 
+    pub fn has_corner_marker(&self, name: &str) -> bool {
+        // shortcut: Use catalog level and tier suffixes until the catalog supplies marker metadata.
+        if name.ends_with(')') && (name.contains(" (Level ") || name.contains(" (Tier ")) {
+            return self
+                .items
+                .iter()
+                .any(|item| item.kind == "currency" && item.name_en == name);
+        }
+        self.tablet_refs
+            .iter()
+            .any(|reference| self.items[reference.id].name_en == name)
+    }
+
     pub fn tablet(&self, frame: &RgbImage, rect: Rect) -> Option<&str> {
         if !occupied(frame, rect) {
             return None;
