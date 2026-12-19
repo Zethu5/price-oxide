@@ -51,7 +51,7 @@ Check recent app activity and errors, with the newest entries first.
 ## In game
 
 - **Alt+F** toggles prices in your inventory, Ritual Favours, supported stash tabs, unique vendor offers, and Expedition remnants. It also shows Island Rumour ratings and possible loot above Trial of the Sekhemas cache titles.
-- Currency prices appear at the top of each item slot. A `?` means the overlay cannot identify the variant or find its price.
+- Currency prices appear in the center of each item slot. A `?` means the overlay cannot identify the variant or find its price.
 - Use the fixed slots in the Orbs stash tab to price regular, Greater, and Perfect orbs with identical icons.
 - Standard 12×12 keyboard stash tabs show prices for unique items that Price Oxide recognizes by their artwork.
 - Enable **Stash and inventory** to scan the **Corpse** panel and unique items in the **Buy or Sell** panel.

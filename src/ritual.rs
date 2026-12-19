@@ -83,6 +83,13 @@ impl Item {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PricePosition {
+    Middle,
+    Top,
+    BottomRight,
+}
+
 pub struct Match<'a> {
     pub name: &'a str,
     pub rect: Rect,
@@ -476,11 +483,22 @@ impl Reader {
         found
     }
 
-    pub fn price_at_top(&self, name: &str) -> bool {
-        self.items.iter().any(|item| {
-            item.name_en == name
-                && (item.kind == "currency" || item.art.contains("/PrecursorTablets/"))
-        })
+    pub fn price_position(&self, name: &str) -> PricePosition {
+        if self
+            .items
+            .iter()
+            .any(|item| item.name_en == name && item.kind == "currency")
+        {
+            PricePosition::Middle
+        } else if self
+            .items
+            .iter()
+            .any(|item| item.name_en == name && item.art.contains("/PrecursorTablets/"))
+        {
+            PricePosition::Top
+        } else {
+            PricePosition::BottomRight
+        }
     }
 
     pub fn tablet(&self, frame: &RgbImage, rect: Rect) -> Option<&str> {
@@ -846,7 +864,7 @@ mod tests {
                 found => failures.push((&item.name_en, found.map(|m| m.name))),
             }
             assert!(occupied(&frame, grid.slot(0, 0, 1, 1)), "{}", item.name_en);
-            assert!(reader.price_at_top(&item.name_en));
+            assert_eq!(reader.price_position(&item.name_en), PricePosition::Middle);
         }
         assert!(failures.is_empty(), "{failures:#?}");
         assert_eq!(counts, [633, 143, 13]);
