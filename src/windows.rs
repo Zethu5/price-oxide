@@ -1176,7 +1176,7 @@ fn scan(
             rect,
             (!ambiguous).then_some(name),
             1,
-            reader.has_corner_marker(name),
+            reader.price_at_top(name),
         )
     };
     let mut inventory = (settings.stash && prices.is_some())
@@ -1198,7 +1198,7 @@ fn scan(
                 reader
                     .scan(&frame, grid)
                     .into_iter()
-                    .map(|m| grid_item(m.rect, m.name, false))
+                    .map(|m| grid_item(m.rect, m.name, m.ambiguous))
                     .collect::<Vec<_>>(),
                 PricePanel::Ritual,
             )
@@ -1216,7 +1216,7 @@ fn scan(
                             rect,
                             name,
                             1,
-                            name.is_some_and(|name| reader.has_corner_marker(name)),
+                            name.is_some_and(|name| reader.price_at_top(name)),
                         )
                     })
                     .collect(),
@@ -1378,12 +1378,12 @@ fn price_labels(
     let expedition = panel == PricePanel::Expedition;
     let priced: Vec<_> = matches
         .into_iter()
-        .filter_map(|(rect, name, count, corner_marker)| {
+        .filter_map(|(rect, name, count, top_price)| {
             if expedition && let Some(candidates) = name.and_then(remnant::unique_candidates) {
                 let price = candidates
                     .filter_map(|name| book.by_name.get(name).copied())
                     .max_by(f64::total_cmp);
-                return Some((rect, name, price, true, corner_marker));
+                return Some((rect, name, price, true, top_price));
             }
             let reward = name
                 .filter(|_| expedition)
@@ -1400,7 +1400,7 @@ fn price_labels(
             if expedition && price.map_or(reward.is_none(), |value| value < floor) {
                 return None;
             }
-            Some((rect, name, price, false, corner_marker))
+            Some((rect, name, price, false, top_price))
         })
         .collect();
     let top = priced
@@ -1410,7 +1410,7 @@ fn price_labels(
         .max_by(f64::total_cmp);
     priced
         .into_iter()
-        .map(|(rect, name, price, estimate, corner_marker)| {
+        .map(|(rect, name, price, estimate, top_price)| {
             if expedition {
                 let row = RECT {
                     left: px(rect.x - bounds.x),
@@ -1451,7 +1451,7 @@ fn price_labels(
                 Some(value) if value < 0.02 || value < floor => rgb(200, 200, 200),
                 _ => rgb(255, 255, 255),
             };
-            let centered = panel == PricePanel::Gems || corner_marker;
+            let centered = panel == PricePanel::Gems || top_price;
             let (x, y) = if centered {
                 (
                     px(rect.x + rect.w / 2 - bounds.x),
@@ -1506,12 +1506,16 @@ fn overlay_prices_leave_item_counters_visible() {
         ("The Grand Project", true, false),
         ("Tabula Rasa", false, false),
         ("Quill Rain", false, false),
-        ("Divine Orb", false, false),
+        ("Divine Orb", true, false),
+        ("Exalted Orb", true, false),
+        ("Greater Exalted Orb", true, false),
+        ("Perfect Exalted Orb", true, false),
+        ("Perfect Chaos Orb", true, true),
     ];
     let mut book = Prices::default();
-    for (name, top, _) in candidates {
-        assert_eq!(reader.has_corner_marker(name), top, "{name}");
-        book.by_name.insert(name.into(), 2.);
+    for (i, (name, top, _)) in candidates.into_iter().enumerate() {
+        assert_eq!(reader.price_at_top(name), top, "{name}");
+        book.by_name.insert(name.into(), (i + 2) as f64);
     }
     for panel in [PricePanel::Inventory, PricePanel::Stash, PricePanel::Ritual] {
         let labels = price_labels(
@@ -1522,7 +1526,7 @@ fn overlay_prices_leave_item_counters_visible() {
                         rect,
                         (!ambiguous).then_some(name),
                         1,
-                        reader.has_corner_marker(name),
+                        reader.price_at_top(name),
                     )
                 })
                 .collect(),
@@ -1541,7 +1545,12 @@ fn overlay_prices_leave_item_counters_visible() {
             assert_eq!((label.x, label.y, label.centered), expected, "{name}");
             assert_eq!(
                 String::from_utf16(&label.text).unwrap(),
-                if ambiguous { "?" } else { "2 div" }
+                if ambiguous {
+                    "?".into()
+                } else {
+                    book.label(book.by_name[name], "div")
+                },
+                "{name}"
             );
         }
     }

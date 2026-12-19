@@ -74,6 +74,15 @@ struct Item {
     height: u32,
 }
 
+impl Item {
+    fn color_distinguishes_variants(&self) -> bool {
+        self.kind == "currency"
+            && (self.width, self.height) == (1, 1)
+            && !self.name_en.starts_with("Uncut ")
+            && !self.name_en.contains("Reliquary Key")
+    }
+}
+
 pub struct Match<'a> {
     pub name: &'a str,
     pub rect: Rect,
@@ -467,17 +476,11 @@ impl Reader {
         found
     }
 
-    pub fn has_corner_marker(&self, name: &str) -> bool {
-        // shortcut: Use catalog level and tier suffixes until the catalog supplies marker metadata.
-        if name.ends_with(')') && (name.contains(" (Level ") || name.contains(" (Tier ")) {
-            return self
-                .items
-                .iter()
-                .any(|item| item.kind == "currency" && item.name_en == name);
-        }
-        self.tablet_refs
-            .iter()
-            .any(|reference| self.items[reference.id].name_en == name)
+    pub fn price_at_top(&self, name: &str) -> bool {
+        self.items.iter().any(|item| {
+            item.name_en == name
+                && (item.kind == "currency" || item.art.contains("/PrecursorTablets/"))
+        })
     }
 
     pub fn tablet(&self, frame: &RgbImage, rect: Rect) -> Option<&str> {
@@ -503,7 +506,8 @@ impl Reader {
         } else {
             self.refs.get(&size)?
         };
-        self.match_art(frame, rect, refs, alternatives, (0.68, 0.07), false)
+        self.match_art(frame, rect, refs, alternatives, (0.68, 0.07), true)
+            .filter(|item| !item.ambiguous)
             .map(|item| item.name)
     }
 
@@ -532,7 +536,12 @@ impl Reader {
                     .get(a)
                     .zip(self.items.get(b))
                     .is_some_and(|(a, b)| {
-                        a.name_en == b.name_en || group_shared_art && a.image == b.image
+                        a.name_en == b.name_en
+                            || a.image == b.image
+                                && (group_shared_art
+                                    || a.kind == "currency"
+                                        && b.kind == "currency"
+                                        && (a.width, a.height) == (1, 1))
                     })
         };
         for reference in refs {
@@ -540,7 +549,10 @@ impl Reader {
             {
                 continue;
             }
-            let scored = (reference.score(&seen), reference.id);
+            let item = &self.items[reference.id];
+            // Keep the original color weight in Ritual, where item art can appear dim.
+            let more_color_weight = group_shared_art && item.color_distinguishes_variants();
+            let scored = (reference.score(&seen, more_color_weight), reference.id);
             if scored.0 > best.0 {
                 if !same(best.1, scored.1) {
                     next = best;
@@ -550,14 +562,23 @@ impl Reader {
                 next = scored;
             }
         }
+        let lead = if group_shared_art
+            && best.0 >= 0.91
+            && self.items[best.1].color_distinguishes_variants()
+        {
+            lead.min(0.02)
+        } else {
+            lead
+        };
         (best.0 >= min && best.0 - next.0 >= lead).then(|| Match {
             name: &self.items[best.1].name_en,
             rect,
-            ambiguous: group_shared_art
-                && refs.iter().any(|r| {
-                    let (other, best) = (&self.items[r.id], &self.items[best.1]);
-                    other.image == best.image && other.name_en != best.name_en
-                }),
+            ambiguous: refs.iter().any(|r| {
+                let other = &self.items[r.id];
+                same(r.id, best.1)
+                    && other.name_en != self.items[best.1].name_en
+                    && (alternatives.is_empty() || alternatives.contains(&other.name_en))
+            }),
             score: best.0,
         })
     }
@@ -728,7 +749,7 @@ impl Reference {
         Some(Self { id, samples, norm })
     }
 
-    fn score(&self, seen: &[Pixel; W * H]) -> f32 {
+    fn score(&self, seen: &[Pixel; W * H], more_color_weight: bool) -> f32 {
         let (mut sum, mut sq, mut dot) = ([0.; 2], [0.; 2], [0.; 2]);
         let (mut distance, mut saturation, mut colors) = (0., 0., 0.);
         for &(i, b) in &self.samples {
@@ -754,7 +775,9 @@ impl Reference {
                     .max(1.)
                     .sqrt()
         };
-        let penalty = if colors > 6. && saturation / colors > 0.10 {
+        let penalty = if colors > 6. && more_color_weight {
+            1.25 * distance / colors
+        } else if colors > 6. && saturation / colors > 0.10 {
             0.45 * distance / colors
         } else {
             0.
@@ -766,6 +789,68 @@ impl Reference {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn checks_currency_catalog_art() {
+        let reader = Reader::load().unwrap();
+        let grid = Grid(0, 0, INVENTORY_ROWS);
+        let mut failures = Vec::new();
+        let mut counts = [0; 3];
+        for item in reader.items.iter().filter(|item| item.kind == "currency") {
+            let rect = grid.slot(0, 0, item.width, item.height);
+            let art = assets::image(&format!("catalog/{}", item.image))
+                .unwrap()
+                .into_rgba8();
+            let scale = (f64::from(rect.w) / f64::from(art.width()))
+                .min(f64::from(rect.h) / f64::from(art.height()));
+            let art = imageops::resize(
+                &art,
+                (f64::from(art.width()) * scale).round() as u32,
+                (f64::from(art.height()) * scale).round() as u32,
+                imageops::FilterType::Triangle,
+            );
+            let mut cell = RgbaImage::from_pixel(rect.w, rect.h, image::Rgba([5, 5, 25, 255]));
+            imageops::overlay(
+                &mut cell,
+                &art,
+                i64::from((rect.w - art.width()) / 2),
+                i64::from((rect.h - art.height()) / 2),
+            );
+            let frame = image::DynamicImage::ImageRgba8(cell).into_rgb8();
+            let refs = &reader.refs[&(item.width, item.height)];
+            let shared = refs.iter().any(|r| {
+                let other = &reader.items[r.id];
+                other.image == item.image && other.name_en != item.name_en
+            });
+            let thresholds = if (item.width, item.height) == (1, 1) {
+                (0.75, 0.05)
+            } else {
+                (0.75, 0.10)
+            };
+            let found = reader.match_art(&frame, rect, refs, &[], thresholds, true);
+            match found {
+                Some(found)
+                    if shared
+                        && found.ambiguous
+                        && reader.items.iter().any(|other| {
+                            other.name_en == found.name && other.image == item.image
+                        }) =>
+                {
+                    counts[1] += 1
+                }
+                Some(found) if !shared && !found.ambiguous && found.name == item.name_en => {
+                    counts[0] += 1;
+                }
+                // These keys have nearly identical icons. Do not price an uncertain match.
+                None if item.name_en.contains("Reliquary Key") => counts[2] += 1,
+                found => failures.push((&item.name_en, found.map(|m| m.name))),
+            }
+            assert!(occupied(&frame, grid.slot(0, 0, 1, 1)), "{}", item.name_en);
+            assert!(reader.price_at_top(&item.name_en));
+        }
+        assert!(failures.is_empty(), "{failures:#?}");
+        assert_eq!(counts, [633, 143, 13]);
+    }
 
     #[test]
     fn detects_the_corpse_at_its_live_screen_position() {
@@ -1103,9 +1188,10 @@ mod tests {
             imageops::replace(&mut frame, &art, 0, 0);
             let rect = grid.slot(0, 0, w, h);
             assert!(
-                reader.scan(&frame, grid).iter().any(|item| {
-                    item.name == name && item.rect == rect && !item.ambiguous
-                }),
+                reader
+                    .scan(&frame, grid)
+                    .iter()
+                    .any(|item| { item.name == name && item.rect == rect && !item.ambiguous }),
                 "Expected {name} in a {rows}-row grid"
             );
         }
