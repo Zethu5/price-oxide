@@ -198,8 +198,20 @@ impl Reader {
                             .or_default()
                             .push(reference.clone());
                     }
-                    if (w, h) == (1, 1) && item.art.contains("/PrecursorTablets/") {
-                        tablet_refs.push(reference.clone());
+                    // The two-digit use count can cover the lower right of the tablet.
+                    if (w, h) == (1, 1)
+                        && item.art.contains("/PrecursorTablets/")
+                        && let Some(tablet) = Reference::from_samples(
+                            id,
+                            reference
+                                .samples
+                                .iter()
+                                .copied()
+                                .filter(|(i, _)| i % W < 8 || i / W < 13)
+                                .collect(),
+                        )
+                    {
+                        tablet_refs.push(tablet);
                     }
                     refs.entry((w, h)).or_default().push(reference);
                 }
@@ -868,6 +880,53 @@ mod tests {
         }
         assert!(failures.is_empty(), "{failures:#?}");
         assert_eq!(counts, [633, 143, 13]);
+    }
+
+    #[test]
+    fn recognizes_all_catalogued_tablets_in_stash_cells() {
+        let reader = Reader::load().unwrap();
+        let stash =
+            image::load_from_memory(include_bytes!("../tests/fixtures/stash-tablet-grid.png"))
+                .unwrap()
+                .into_rgba8();
+        let cell = imageops::crop_imm(&stash, 122, 315, 65, 65).to_image();
+        let rect = Rect {
+            x: 0,
+            y: 0,
+            w: 65,
+            h: 65,
+        };
+        let tablets: Vec<_> = reader
+            .items
+            .iter()
+            .filter(|item| item.art.contains("/PrecursorTablets/"))
+            .collect();
+        assert_eq!(tablets.len(), 17);
+        for item in tablets {
+            let art = assets::image(&format!("catalog/{}", item.image))
+                .unwrap()
+                .into_rgba8();
+            let art = imageops::resize(&art, 64, 64, imageops::FilterType::Triangle);
+            let mut frame = cell.clone();
+            imageops::overlay(&mut frame, &art, 0, 0);
+            // Copy the fixture digit twice to simulate a two-digit use count.
+            for y in 40..59 {
+                for x in 48..58 {
+                    let p = stash[(x + 57, y + 315)];
+                    if p[0] > 155 && p[1] > 155 && p[2] > 155 {
+                        frame[(x, y)] = p;
+                        frame[(x - 10, y)] = p;
+                    }
+                }
+            }
+            let frame = image::DynamicImage::ImageRgba8(frame).into_rgb8();
+            assert_eq!(
+                reader.tablet(&frame, rect),
+                Some(item.name_en.as_str()),
+                "{}",
+                item.name_en
+            );
+        }
     }
 
     #[test]
