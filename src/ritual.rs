@@ -103,6 +103,7 @@ pub struct Reader {
     vendor_title: Anchor,
     stash_corners: (Anchor, Anchor),
     item_socket: Anchor,
+    item_corners: (Anchor, Anchor),
     socket_refs: BTreeMap<(u32, u32), Vec<Reference>>,
     corpse_title: (Anchor, Anchor),
     items: Vec<Item>,
@@ -236,6 +237,10 @@ impl Reader {
                 Anchor::load("ui/stash-grid-bottom-right.png")?,
             ),
             item_socket: Anchor::load("ui/item-socket.png")?,
+            item_corners: (
+                Anchor::load("ui/item-footprint-top-left.png")?,
+                Anchor::load("ui/item-footprint-bottom-right.png")?,
+            ),
             socket_refs,
             corpse_title,
             items,
@@ -416,6 +421,7 @@ impl Reader {
                 y < rows as usize && occupied(frame, grid.slot(x as u32, y as u32, 1, 1))
             })
         });
+        let footprints = self.marked_footprints(frame, grid, refs_by_size, &occupied);
         let mut proposals = Vec::new();
         for y in 0..rows {
             for x in 0..COLUMNS {
@@ -428,6 +434,12 @@ impl Reader {
                         continue;
                     }
                     let rect = grid.slot(x, y, w, h);
+                    if footprints
+                        .iter()
+                        .any(|&item| item != rect && item.overlaps(rect))
+                    {
+                        continue;
+                    }
                     if rows == VENDOR_ROWS
                         && (!vendor_corner(frame, rect.x, rect.y, 40)
                             || !vendor_corner(
@@ -441,10 +453,13 @@ impl Reader {
                     }
                     let thresholds = if rows == STASH_ROWS {
                         (0.82, 0.10)
-                    } else if rows == INVENTORY_ROWS && w * h == 1 {
-                        (0.75, 0.05)
                     } else if w * h == 1 {
-                        (0.50, 0.04)
+                        match rows {
+                            INVENTORY_ROWS => (0.75, 0.05),
+                            // Weak Ritual matches can be parts of larger items.
+                            RITUAL_ROWS => (0.71, 0.04),
+                            _ => (0.50, 0.04),
+                        }
                     } else if rows == RITUAL_ROWS {
                         // Dim Ritual art can score below 0.75 and still have a clear match.
                         (0.65, 0.10)
@@ -477,7 +492,9 @@ impl Reader {
                         }
                     }
                     if let Some(item) = item
-                        && (rows != INVENTORY_ROWS || !art_crosses_edge(frame, rect, bounds))
+                        && (rows != INVENTORY_ROWS
+                            || footprints.contains(&rect)
+                            || !art_crosses_edge(frame, rect, bounds))
                     {
                         proposals.push(item);
                     }
@@ -493,6 +510,70 @@ impl Reader {
             }
         }
         found
+    }
+
+    fn marked_footprints(
+        &self,
+        frame: &RgbImage,
+        grid: Grid,
+        refs: &BTreeMap<(u32, u32), Vec<Reference>>,
+        occupied: &[[bool; COLUMNS as usize]; STASH_ROWS as usize],
+    ) -> Vec<Rect> {
+        let mut corners = Vec::new();
+        for y in 0..grid.2 {
+            for x in 0..COLUMNS {
+                if !occupied[y as usize][x as usize] {
+                    continue;
+                }
+                let slot = grid.slot(x, y, 1, 1);
+                let near = |anchor: &Anchor, x: u32, y: u32| {
+                    anchor
+                        .find(
+                            frame,
+                            x.saturating_sub(2)..=x + 2,
+                            y.saturating_sub(2)..=y + 2,
+                            0.9,
+                        )
+                        .is_some()
+                };
+                let top = near(&self.item_corners.0, slot.x, slot.y);
+                let bottom = near(
+                    &self.item_corners.1,
+                    slot.x + slot.w - 20,
+                    slot.y + slot.h - 20,
+                );
+                if top || bottom {
+                    corners.push((x, y, top, bottom));
+                }
+            }
+        }
+        let mut footprints = Vec::new();
+        for &(x, y, _, _) in corners.iter().filter(|corner| corner.2) {
+            for &(w, h) in refs.keys() {
+                if w * h == 1
+                    || x + w > COLUMNS
+                    || y + h > grid.2
+                    || !(y..y + h).all(|r| (x..x + w).all(|c| occupied[r as usize][c as usize]))
+                {
+                    continue;
+                }
+                // Do not pair corners from separate items.
+                let (right, bottom) = (x + w - 1, y + h - 1);
+                if corners.contains(&(right, bottom, false, true))
+                    && corners.iter().all(|&(cx, cy, _, _)| {
+                        (cx, cy) == (x, y)
+                            || (cx, cy) == (right, bottom)
+                            || cx < x
+                            || cx > right
+                            || cy < y
+                            || cy > bottom
+                    })
+                {
+                    footprints.push(grid.slot(x, y, w, h));
+                }
+            }
+        }
+        footprints
     }
 
     pub fn price_position(&self, name: &str) -> PricePosition {
@@ -780,16 +861,19 @@ impl Reference {
     }
 
     fn score(&self, seen: &[Pixel; W * H], more_color_weight: bool) -> f32 {
+        // Single precision can give flat crops an invalid correlation above one.
         let (mut sum, mut sq, mut dot) = ([0.; 2], [0.; 2], [0.; 2]);
         let (mut distance, mut saturation, mut colors) = (0., 0., 0.);
         for &(i, b) in &self.samples {
             let a = seen[i];
-            sum[0] += a.gray;
-            sum[1] += a.edge;
-            sq[0] += a.gray * a.gray;
-            sq[1] += a.edge * a.edge;
-            dot[0] += a.gray * b.gray;
-            dot[1] += a.edge * b.edge;
+            let gray = f64::from(a.gray);
+            let edge = f64::from(a.edge);
+            sum[0] += gray;
+            sum[1] += edge;
+            sq[0] += gray * gray;
+            sq[1] += edge * edge;
+            dot[0] += gray * f64::from(b.gray);
+            dot[1] += edge * f64::from(b.edge);
             if a.color[0] > 0. && b.color[0] > 0. {
                 let [r, g, blue] = a.color;
                 saturation += r.max(g).max(blue) - r.min(g).min(blue);
@@ -798,12 +882,12 @@ impl Reference {
                 colors += 1.;
             }
         }
-        let n = self.samples.len() as f32;
+        let n = self.samples.len() as f64;
         let corr = |i: usize| {
-            dot[i]
-                / (self.norm[i] * (sq[i] - sum[i] * sum[i] / n))
+            (dot[i]
+                / (f64::from(self.norm[i]) * (sq[i] - sum[i] * sum[i] / n))
                     .max(1.)
-                    .sqrt()
+                    .sqrt()) as f32
         };
         let penalty = if colors > 6. && more_color_weight {
             1.25 * distance / colors
@@ -995,6 +1079,102 @@ mod tests {
         );
         imageops::replace(&mut padded, &RgbImage::new(160, 40), 53 + 289, 63 + 16);
         assert!(reader.scan_corpse(&padded).is_none());
+    }
+
+    #[test]
+    fn multi_cell_uniques_do_not_get_duplicate_prices() {
+        let reader = Reader::load().unwrap();
+        let top = assets::image("ui/item-footprint-top-left.png")
+            .unwrap()
+            .into_rgba8();
+        let bottom = assets::image("ui/item-footprint-bottom-right.png")
+            .unwrap()
+            .into_rgba8();
+        for rows in [INVENTORY_ROWS, RITUAL_ROWS, STASH_ROWS] {
+            let grid = Grid(0, 0, rows);
+            let bounds = grid.bounds();
+            for item in reader
+                .items
+                .iter()
+                .filter(|item| item.kind == "unique" && item.width * item.height > 1)
+            {
+                let rect = grid.slot(1, 1, item.width, item.height);
+                let icon = assets::image(&format!("catalog/{}", item.image))
+                    .unwrap()
+                    .into_rgba8();
+                let scale = (f64::from(rect.w) / f64::from(icon.width()))
+                    .min(f64::from(rect.h) / f64::from(icon.height()));
+                let icon = imageops::resize(
+                    &icon,
+                    (f64::from(icon.width()) * scale).round() as u32,
+                    (f64::from(icon.height()) * scale).round() as u32,
+                    imageops::FilterType::Triangle,
+                );
+                let mut slot = RgbaImage::from_pixel(rect.w, rect.h, image::Rgba([5, 5, 25, 255]));
+                imageops::overlay(
+                    &mut slot,
+                    &icon,
+                    ((rect.w - icon.width()) / 2).into(),
+                    ((rect.h - icon.height()) / 2).into(),
+                );
+                for marked in [false, true] {
+                    if marked {
+                        imageops::replace(&mut slot, &top, 0, 0);
+                        imageops::replace(
+                            &mut slot,
+                            &bottom,
+                            (rect.w - bottom.width()).into(),
+                            (rect.h - bottom.height()).into(),
+                        );
+                    }
+                    let mut frame = RgbImage::new(bounds.w, bounds.h);
+                    let crop = image::DynamicImage::ImageRgba8(slot.clone()).into_rgb8();
+                    imageops::replace(&mut frame, &crop, rect.x.into(), rect.y.into());
+                    let matches = reader.scan(&frame, grid);
+                    assert!(
+                        matches.len() <= 1 && (!marked || matches.iter().all(|m| m.rect == rect)),
+                        "{}: {rows} rows, marked={marked}",
+                        item.name_en
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn sword_capture_has_no_duplicate_prices() {
+        let reader = Reader::load().unwrap();
+        let sword =
+            image::load_from_memory(include_bytes!("../tests/fixtures/inventory-sword.png"))
+                .unwrap()
+                .into_rgb8();
+        for rows in [INVENTORY_ROWS, STASH_ROWS, RITUAL_ROWS, VENDOR_ROWS] {
+            for x in 6..=8 {
+                for y in 3..=5 {
+                    let grid = Grid(x, y, rows);
+                    let bounds = grid.bounds();
+                    let mut frame = RgbImage::new(bounds.x + bounds.w, bounds.y + bounds.h);
+                    imageops::replace(&mut frame, &sword, 0, 0);
+                    let matches = reader.scan(&frame, grid);
+                    let whole = grid.slot(0, 0, 2, 3);
+                    assert!(matches.len() <= 1, "{rows} rows at ({x}, {y})");
+                    assert!(matches.iter().all(|m| m.rect == whole));
+                    if rows == RITUAL_ROWS && (x, y) == (7, 5) {
+                        assert_eq!(matches[0].name, "Bluetongue");
+                    }
+                }
+            }
+        }
+        let grid = Grid(0, 0, RITUAL_ROWS);
+        let bounds = grid.bounds();
+        let mut frame = RgbImage::new(bounds.w, bounds.h);
+        let sword = imageops::crop_imm(&sword, 7, 5, 140, 211).to_image();
+        for x in [0, 2] {
+            imageops::replace(&mut frame, &sword, grid.slot(x, 0, 2, 3).x.into(), 0);
+        }
+        let matches = reader.scan(&frame, grid);
+        assert_eq!(matches.len(), 2);
+        assert!(matches.iter().all(|m| m.name == "Bluetongue"));
     }
 
     #[test]
