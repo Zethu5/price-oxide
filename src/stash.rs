@@ -76,6 +76,8 @@ struct TabSpec {
     #[cfg(test)]
     kind: String,
     template: String,
+    #[serde(default)]
+    alternate_templates: Vec<String>,
     slots: Vec<Slot>,
     #[serde(default)]
     masks: Vec<Area>,
@@ -92,10 +94,14 @@ struct Layout {
 
 type Tiles = Vec<Vec<(usize, f32)>>;
 
-struct Tab {
-    spec: TabSpec,
+struct Template {
     background: Tiles,
     full: Tiles,
+}
+
+struct Tab {
+    spec: TabSpec,
+    templates: Vec<Template>,
 }
 
 pub struct Reader {
@@ -137,7 +143,6 @@ impl Reader {
         let [controller, keyboard] = blank;
         let mut tabs = Vec::new();
         for spec in layout.tabs {
-            let img = highpass(&read(&spec.template)?);
             let masks: Vec<_> = spec
                 .slots
                 .iter()
@@ -152,18 +157,24 @@ impl Reader {
                 })
                 .chain(spec.masks.iter().copied())
                 .collect();
-            let background = tiles(&img, area, |x, y| {
-                let (x, y) = (area.x + 4 * x as i32, area.y + 4 * y as i32);
-                !masks.iter().any(|m| {
-                    x >= m.x && y >= m.y && x < m.x + m.width as i32 && y < m.y + m.height as i32
+            let templates = std::iter::once(&spec.template)
+                .chain(&spec.alternate_templates)
+                .map(|file| {
+                    let img = highpass(&read(file)?);
+                    let background = tiles(&img, area, |x, y| {
+                        let (x, y) = (area.x + 4 * x as i32, area.y + 4 * y as i32);
+                        !masks.iter().any(|m| {
+                            x >= m.x
+                                && y >= m.y
+                                && x < m.x + m.width as i32
+                                && y < m.y + m.height as i32
+                        })
+                    });
+                    let full = tiles(&img, area, |_, _| true);
+                    Ok(Template { background, full })
                 })
-            });
-            let full = tiles(&img, area, |_, _| true);
-            tabs.push(Tab {
-                spec,
-                background,
-                full,
-            });
+                .collect::<Result<_>>()?;
+            tabs.push(Tab { spec, templates });
         }
         Ok(Self {
             area,
@@ -209,7 +220,14 @@ impl Reader {
                 continue;
             }
             for tab in &self.tabs {
-                let mut rank = score(&img, &tab.background, 0.4);
+                let Some((mut rank, template)) = tab
+                    .templates
+                    .iter()
+                    .map(|template| (score(&img, &template.background, 0.4), template))
+                    .max_by(|a, b| a.0.total_cmp(&b.0))
+                else {
+                    continue;
+                };
                 if rank < 0.75 {
                     continue;
                 }
@@ -225,7 +243,7 @@ impl Reader {
                         if active.max(other) >= 70. {
                             continue;
                         }
-                        rank = score(&img, &tab.full, 0.4);
+                        rank = score(&img, &template.full, 0.4);
                         if rank < 0.60 {
                             continue;
                         }
@@ -617,6 +635,28 @@ mod tests {
                 "Uncut Skill Gem (Level 5)",
             ]
         );
+    }
+
+    #[test]
+    fn reads_the_carved_currency_tab() {
+        let reader = Reader::load().unwrap();
+        let art = ritual::Reader::load().unwrap();
+        let crop = assets::image("ui/stash-orbs-carved.png")
+            .unwrap()
+            .into_rgb8();
+        let mut frame = RgbImage::new(2560, 1440);
+        imageops::replace(&mut frame, &crop, 40, 240);
+        // Remove the contents of one slot without changing the tab artwork.
+        imageops::replace(&mut frame, &RgbImage::new(70, 70), 49, 295);
+        let open = reader.locate(&frame).expect("Carved Currency tab");
+        assert_eq!(open.kind(), "Orbs");
+        let items = open.scan(&frame, &art).unwrap().items;
+        for name in ["Armourer's Scrap", "Artificer's Shard", "Exalted Orb"] {
+            assert!(items.iter().any(|item| item.1 == name), "Missing {name}");
+        }
+        for name in ["Orb of Augmentation", "Greater Exalted Orb"] {
+            assert!(!items.iter().any(|item| item.1 == name), "Found {name}");
+        }
     }
 
     #[test]

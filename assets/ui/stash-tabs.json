@@ -13,6 +13,7 @@
   {
    "kind": "Orbs",
    "template": "stash-orbs.png",
+   "alternateTemplates": ["stash-orbs-carved.png"],
    "categories": [
     "Currency",
     "Fragments",
