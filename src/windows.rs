@@ -62,6 +62,7 @@ enum PricePanel {
     Ritual,
     UniqueVendor,
     Corpse,
+    WarSpoils,
     Stash,
     Gems,
     Expedition,
@@ -1250,19 +1251,26 @@ fn scan(
                     .collect(),
                 panel,
             )
-        } else if let Some((bounds, items)) = (settings.stash && prices.is_some())
+        } else if let Some(reading) = (settings.stash && prices.is_some())
             .then(|| {
-                let grid = reader.locate_stash_grid(&frame)?;
+                let (grid, panel) = reader
+                    .locate_stash_grid(&frame)
+                    .map(|grid| (grid, PricePanel::Stash))
+                    .or_else(|| {
+                        reader
+                            .locate_war_spoils(&frame)
+                            .map(|grid| (grid, PricePanel::WarSpoils))
+                    })?;
                 let items: Vec<_> = reader
                     .scan(&frame, grid)
                     .into_iter()
                     .map(|m| grid_item(m.rect, m.name, m.ambiguous))
                     .collect();
-                (!items.is_empty()).then_some((grid.bounds(), items))
+                (!items.is_empty()).then_some((grid.bounds(), items, panel))
             })
             .flatten()
         {
-            (bounds, items, PricePanel::Stash)
+            reading
         } else if let Some((remnant, panel)) = remnant
             .filter(|_| settings.expedition)
             .and_then(|r| r.locate(&frame).map(|panel| (r, panel)))
@@ -1358,6 +1366,7 @@ fn scan(
         PricePanel::Ritual => "Ritual",
         PricePanel::UniqueVendor => "Unique Vendor",
         PricePanel::Corpse => "Corpse",
+        PricePanel::WarSpoils => "War Spoils",
         PricePanel::Stash => "Stash",
         PricePanel::Gems => "Gem Stash",
         PricePanel::Expedition => "Expedition",

@@ -54,7 +54,7 @@ Check recent app activity and errors, with the newest entries first.
 - Currency prices appear in the center of each item slot. A `?` means the overlay cannot identify the variant or find its price.
 - Use the fixed slots in the Orbs stash tab to price regular, Greater, and Perfect orbs with identical icons.
 - Standard 12×12 keyboard stash tabs show prices for unique items that Price Oxide recognizes by their artwork.
-- Enable **Stash and inventory** to scan the **Corpse** panel and unique items in the **Buy or Sell** panel.
+- Enable **Stash and inventory** to scan **Corpse** and price recognized uniques in **Buy or Sell** and **War Spoils**.
 - A `?` in the **Corpse** panel marks an item without a reliable price. Other equipment slots are not scanned.
 - The unique catalog includes the [PoE2DB unique index](https://poe2db.tw/us/Unique_item) and [Conquerors of Wraeclast uniques](https://poe2db.tw/us/Conquerors_of_Wraeclast_uniques). Prices come from poe.ninja.
 - Inventory prices apply to one item, not the full stack. A `?` can mark an icon shared by several items.

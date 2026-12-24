@@ -106,6 +106,7 @@ pub struct Reader {
     item_corners: (Anchor, Anchor),
     socket_refs: BTreeMap<(u32, u32), Vec<Reference>>,
     corpse_title: (Anchor, Anchor),
+    war_spoils_title: (Anchor, Anchor),
     items: Vec<Item>,
     refs: BTreeMap<(u32, u32), Vec<Reference>>,
     unique_refs: BTreeMap<(u32, u32), Vec<Reference>>,
@@ -269,6 +270,10 @@ impl Reader {
             ),
             socket_refs,
             corpse_title,
+            war_spoils_title: (
+                Anchor::scaled("ui/war-spoils-title.png", 3)?,
+                Anchor::load("ui/war-spoils-title.png")?,
+            ),
             items,
             refs,
             unique_refs,
@@ -341,45 +346,34 @@ impl Reader {
         best.1
     }
 
+    pub fn locate_war_spoils(&self, frame: &RgbImage) -> Option<Grid> {
+        // shortcut: Match the English title and standard grid until other fixtures are available.
+        let (dx, dy) = (350, 56);
+        let bounds = Grid(0, 0, STASH_ROWS).bounds();
+        let (x, y) = locate_title(
+            frame,
+            &self.war_spoils_title,
+            dx..=frame.width().checked_sub(bounds.w)? + dx,
+            0..=frame.height().checked_sub(bounds.h + dy)?,
+        )?;
+        Some(Grid(x - dx, y + dy, STASH_ROWS))
+    }
+
     pub fn scan_corpse(&self, frame: &RgbImage) -> Option<(Rect, Vec<(Rect, Option<&str>)>)> {
         // shortcut: Use the English title and standard layout until other fixtures are available.
         let (dx, dy, w, h) = (290, 17, 714, 550);
-        let right = frame.width().checked_sub(w)? + dx;
-        let bottom = frame.height().checked_sub(h)? + dy;
-        // Filter before decimation so the title does not depend on screen position modulo three.
-        let small = imageops::resize(
+        let (x, y) = locate_title(
             frame,
-            frame.width().div_ceil(3),
-            frame.height().div_ceil(3),
-            imageops::FilterType::Triangle,
-        );
-        let mut best = (0.90, None);
-        self.corpse_title.0.visit(
-            &small,
-            dx / 3..=right.div_ceil(3),
-            dy / 3..=bottom.div_ceil(3),
-            |x, y, score| {
-                if score >= 0.65
-                    && let Some((x, y, score)) = self.corpse_title.1.find(
-                        frame,
-                        dx.max((3 * x).saturating_sub(2))..=right.min(3 * x + 2),
-                        dy.max((3 * y).saturating_sub(2))..=bottom.min(3 * y + 2),
-                        best.0,
-                    )
-                {
-                    best = (
-                        score,
-                        Some(Rect {
-                            x: x - dx,
-                            y: y - dy,
-                            w,
-                            h,
-                        }),
-                    );
-                }
-            },
-        );
-        let bounds = best.1?;
+            &self.corpse_title,
+            dx..=frame.width().checked_sub(w)? + dx,
+            dy..=frame.height().checked_sub(h)? + dy,
+        )?;
+        let bounds = Rect {
+            x: x - dx,
+            y: y - dy,
+            w,
+            h,
+        };
         let mut items = Vec::new();
         let weapons = &[(1, 2), (1, 3), (1, 4), (2, 2), (2, 3), (2, 4)][..];
         for (x, y, w, h, sizes) in [
@@ -738,6 +732,39 @@ impl Reader {
             score: best.0,
         })
     }
+}
+
+fn locate_title(
+    frame: &RgbImage,
+    (coarse, exact): &(Anchor, Anchor),
+    x_range: std::ops::RangeInclusive<u32>,
+    y_range: std::ops::RangeInclusive<u32>,
+) -> Option<(u32, u32)> {
+    // Filter before decimation so the title does not depend on screen position modulo three.
+    let small = imageops::resize(
+        frame,
+        frame.width().div_ceil(3),
+        frame.height().div_ceil(3),
+        imageops::FilterType::Triangle,
+    );
+    let refine = |n: u32, range: &std::ops::RangeInclusive<u32>| {
+        (*range.start()).max((3 * n).saturating_sub(2))..=(*range.end()).min(3 * n + 2)
+    };
+    let mut best = (0.90, None);
+    coarse.visit(
+        &small,
+        x_range.start() / 3..=x_range.end().div_ceil(3),
+        y_range.start() / 3..=y_range.end().div_ceil(3),
+        |x, y, score| {
+            if score >= 0.65
+                && let Some((x, y, score)) =
+                    exact.find(frame, refine(x, &x_range), refine(y, &y_range), best.0)
+            {
+                best = (score, Some((x, y)));
+            }
+        },
+    );
+    best.1
 }
 
 pub(crate) fn item_ground([red, green, blue]: [u8; 3]) -> bool {
@@ -1535,6 +1562,45 @@ mod tests {
         assert_eq!(matches.len(), 3);
         imageops::replace(&mut frame, &RgbImage::new(40, 40), 885, 1014);
         assert!(reader.locate_stash_grid(&frame).is_none());
+    }
+
+    #[test]
+    fn detects_and_reads_war_spoils() {
+        let reader = Reader::load().unwrap();
+        let panel = image::load_from_memory(include_bytes!("../tests/fixtures/war-spoils.png"))
+            .unwrap()
+            .into_rgb8();
+        let mut frame = RgbImage::new(1920, 1440);
+        imageops::replace(&mut frame, &panel, 83, 247);
+        let grid = reader.locate_war_spoils(&frame).expect("War Spoils title");
+        assert_eq!(
+            grid.bounds(),
+            Rect {
+                x: 117,
+                y: 328,
+                w: 840,
+                h: 840
+            }
+        );
+        let matches = reader.scan(&frame, grid);
+        assert_eq!(matches.len(), 6);
+        for (name, (x, y, w, h)) in [
+            ("Titanrot Cataphract", (0, 0, 2, 3)),
+            ("Atziri's Disdain", (2, 0, 2, 2)),
+            ("Torchoak Step", (0, 3, 2, 2)),
+            ("Idle Hands", (0, 5, 2, 2)),
+            ("Wings of Caelyn", (0, 7, 2, 2)),
+            ("Necromantle", (0, 9, 2, 3)),
+        ] {
+            assert!(
+                matches
+                    .iter()
+                    .any(|m| m.name == name && !m.ambiguous && m.rect == grid.slot(x, y, w, h)),
+                "Expected {name} at ({x}, {y})"
+            );
+        }
+        imageops::replace(&mut frame, &RgbImage::new(144, 29), 467, 272);
+        assert!(reader.locate_war_spoils(&frame).is_none());
     }
 
     #[test]
