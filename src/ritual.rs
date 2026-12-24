@@ -111,6 +111,8 @@ pub struct Reader {
     unique_refs: BTreeMap<(u32, u32), Vec<Reference>>,
     shared_slot: Vec<Reference>,
     tablet_refs: Vec<Reference>,
+    deferred_badge: Anchor,
+    deferred_refs: Vec<Reference>,
 }
 
 impl Reader {
@@ -130,6 +132,7 @@ impl Reader {
         let mut socket_refs = BTreeMap::<_, Vec<_>>::new();
         let mut shared_slot = Vec::new();
         let mut tablet_refs = Vec::new();
+        let mut deferred_refs = Vec::new();
         for (id, item) in items.iter().enumerate() {
             let (w, h) = (item.width, item.height);
             let grid_size = (1..=4).contains(&w) && (1..=4).contains(&h);
@@ -214,6 +217,29 @@ impl Reader {
                     {
                         tablet_refs.push(tablet);
                     }
+                    // Deferred rewards have gray art, a bright border, and a badge over the art.
+                    if (w, h) == (1, 1)
+                        && let Some(deferred) = Reference::from_samples(
+                            id,
+                            reference
+                                .samples
+                                .iter()
+                                .copied()
+                                .filter(|(i, _)| {
+                                    let (x, y) = (i % W, i / W);
+                                    (2..14).contains(&x)
+                                        && (3..21).contains(&y)
+                                        && (x < 9 || y < 13)
+                                })
+                                .map(|(i, mut p)| {
+                                    p.color = [0.; 3];
+                                    (i, p)
+                                })
+                                .collect(),
+                        )
+                    {
+                        deferred_refs.push(deferred);
+                    }
                     refs.entry((w, h)).or_default().push(reference);
                 }
             }
@@ -248,6 +274,8 @@ impl Reader {
             unique_refs,
             shared_slot,
             tablet_refs,
+            deferred_badge: Anchor::load("ui/ritual-deferred-badge.png")?,
+            deferred_refs,
         })
     }
 
@@ -465,6 +493,23 @@ impl Reader {
                         (0.65, 0.10)
                     } else {
                         (0.75, 0.10)
+                    };
+                    // shortcut: Use the one-cell badge layout until larger captures are available.
+                    let deferred = rows == RITUAL_ROWS
+                        && (w, h) == (1, 1)
+                        && self
+                            .deferred_badge
+                            .find(
+                                frame,
+                                rect.x + 40..=rect.x + 46,
+                                rect.y + 39..=rect.y + 45,
+                                0.90,
+                            )
+                            .is_some();
+                    let (refs, thresholds) = if deferred {
+                        (self.deferred_refs.as_slice(), (0.84, 0.055))
+                    } else {
+                        (refs.as_slice(), thresholds)
                     };
                     let mut item =
                         self.match_art(frame, rect, refs, &[], thresholds, rows != RITUAL_ROWS);
@@ -1537,6 +1582,26 @@ mod tests {
         assert_eq!(matches.len(), 8);
         imageops::replace(&mut frame, &RgbImage::new(80, 32), 434, 255);
         assert!(reader.locate_unique_vendor(&frame).is_none());
+    }
+
+    #[test]
+    fn recognizes_deferred_ritual_reward() {
+        let reader = Reader::load().unwrap();
+        let reward =
+            image::load_from_memory(include_bytes!("../tests/fixtures/ritual-deferred.png"))
+                .unwrap()
+                .into_rgb8();
+        for (x, y) in [(10, 13), (10, 14), (11, 15)] {
+            let grid = Grid(x, y, RITUAL_ROWS);
+            let bounds = grid.bounds();
+            let mut frame = RgbImage::new(bounds.x + bounds.w, bounds.y + bounds.h);
+            imageops::replace(&mut frame, &reward, 0, 0);
+            let matches = reader.scan(&frame, grid);
+            assert_eq!(matches.len(), 1);
+            assert_eq!(matches[0].rect, grid.slot(0, 0, 1, 1));
+            assert_eq!(matches[0].name, "Omen of Sinistral Annulment");
+            assert!(!matches[0].ambiguous);
+        }
     }
 
     #[test]
