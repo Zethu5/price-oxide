@@ -1164,7 +1164,9 @@ fn scan(
     prices: Option<&Prices>,
     settings: &Settings,
 ) -> Option<&'static str> {
+    let cursor = current_cursor();
     let (frame, origin, scale) = normalized_game(game)?;
+    let cursor = cursor.filter(|&point| same_point(point, current_cursor()));
     let px = |n| (f64::from(n) * scale).round() as i32;
     let place = |bounds: crate::ritual::Rect| RECT {
         left: origin.x + px(bounds.x),
@@ -1194,15 +1196,31 @@ fn scan(
     let rewards;
     let (mut bounds, matches, panel) =
         if let Some(grid) = settings.ritual.then(|| reader.locate(&frame)).flatten() {
-            (
-                grid.bounds(),
-                reader
-                    .scan(&frame, grid)
+            let mut items = reader.scan(&frame, grid);
+            let mut matches = Vec::new();
+            let pointer = cursor
+                .filter(|point| point.x >= origin.x && point.y >= origin.y)
+                .map(|point| Rect {
+                    x: ((point.x - origin.x) as f64 / scale) as u32,
+                    y: ((point.y - origin.y) as f64 / scale) as u32,
+                    w: 1,
+                    h: 1,
+                });
+            if let Some((pointer, ocr)) = pointer.zip(cache_ocr)
+                && !items
+                    .iter()
+                    .any(|m| !m.ambiguous && m.rect.overlaps(pointer))
+                && let Some((rect, name)) = reader.hovered_reward(&frame, grid, pointer, ocr)
+            {
+                items.retain(|m| !m.rect.overlaps(rect));
+                matches.push(grid_item(rect, name, false));
+            }
+            matches.extend(
+                items
                     .into_iter()
-                    .map(|m| grid_item(m.rect, m.name, m.ambiguous))
-                    .collect::<Vec<_>>(),
-                PricePanel::Ritual,
-            )
+                    .map(|m| grid_item(m.rect, m.name, m.ambiguous)),
+            );
+            (grid.bounds(), matches, PricePanel::Ritual)
         } else if let Some((bounds, items)) = (settings.stash && prices.is_some())
             .then(|| reader.scan_corpse(&frame))
             .flatten()

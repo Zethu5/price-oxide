@@ -24,6 +24,7 @@ pub struct Ocr {
 pub struct Line {
     pub text: String,
     pub y: f32,
+    pub left: f32,
     pub right: f32,
 }
 
@@ -87,10 +88,12 @@ impl Ocr {
         let result = self.recognize(image)?;
         let mut lines = Vec::new();
         for line in result.Lines()? {
-            let (mut top, mut bottom, mut right) = (f32::INFINITY, 0f32, 0f32);
+            let (mut top, mut left, mut bottom, mut right) =
+                (f32::INFINITY, f32::INFINITY, 0f32, 0f32);
             for word in line.Words()? {
                 let r = word.BoundingRect()?;
                 top = top.min(r.Y);
+                left = left.min(r.X);
                 bottom = bottom.max(r.Y + r.Height);
                 right = right.max(r.X + r.Width);
             }
@@ -98,6 +101,7 @@ impl Ocr {
                 lines.push(Line {
                     text: line.Text()?.to_string_lossy(),
                     y: (top + bottom) / 2.,
+                    left,
                     right,
                 });
             }

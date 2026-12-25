@@ -23,7 +23,7 @@ pub struct Rect {
 }
 
 impl Rect {
-    fn overlaps(self, other: Self) -> bool {
+    pub(crate) fn overlaps(self, other: Self) -> bool {
         self.x < other.x + other.w
             && other.x < self.x + self.w
             && self.y < other.y + other.h
@@ -430,6 +430,92 @@ impl Reader {
         Some((bounds, items))
     }
 
+    fn has_deferred_badge(&self, frame: &RgbImage, rect: Rect) -> bool {
+        self.deferred_badge
+            .find(
+                frame,
+                rect.x + 40..=rect.x + 46,
+                rect.y + 39..=rect.y + 45,
+                0.90,
+            )
+            .is_some()
+    }
+
+    #[cfg(windows)]
+    pub fn hovered_reward(
+        &self,
+        frame: &RgbImage,
+        grid: Grid,
+        pointer: Rect,
+        ocr: &crate::ocr::Ocr,
+    ) -> Option<(Rect, &str)> {
+        let slot = (0..RITUAL_ROWS)
+            .flat_map(|y| (0..COLUMNS).map(move |x| grid.slot(x, y, 1, 1)))
+            .find(|slot| slot.overlaps(pointer))?;
+        if !occupied(frame, slot) || slot.y < 70 {
+            return None;
+        }
+        // shortcut: Read the tooltip above the reward. Add other positions when captures show them.
+        let x = slot.x.saturating_sub(700);
+        let y = slot.y.saturating_sub(800);
+        let right = (slot.x + 770).min(frame.width());
+        let crop = imageops::crop_imm(frame, x, y, right - x, slot.y - y).to_image();
+        let mut lines = ocr.read(&crop).ok()?;
+        for line in &mut lines {
+            line.left += x as f32;
+            line.right += x as f32;
+            line.y += y as f32;
+        }
+        self.reward_from_tooltip(&lines, grid, pointer)
+    }
+
+    #[cfg(windows)]
+    fn reward_from_tooltip(
+        &self,
+        lines: &[crate::ocr::Line],
+        grid: Grid,
+        pointer: Rect,
+    ) -> Option<(Rect, &str)> {
+        let mut found = None;
+        for title in lines {
+            let name = title.text.trim().replace('’', "'");
+            let center = (title.left + title.right) * 0.5;
+            for item in self
+                .items
+                .iter()
+                .filter(|item| item.name_en.eq_ignore_ascii_case(&name))
+            {
+                let (w, h) = (item.width, item.height);
+                if !(1..=COLUMNS).contains(&w) || !(1..=RITUAL_ROWS).contains(&h) {
+                    continue;
+                }
+                for rect in (0..=RITUAL_ROWS - h)
+                    .flat_map(|y| (0..=COLUMNS - w).map(move |x| grid.slot(x, y, w, h)))
+                    .filter(|rect| rect.overlaps(pointer))
+                {
+                    // The title is centered above the reward. Its Tribute cost ends near the top edge.
+                    if (rect.x as f32 + rect.w as f32 * 0.5 - center).abs() > 25.
+                        || !lines.iter().any(|cost| {
+                            let gap = rect.y as f32 - cost.y;
+                            title.y < cost.y
+                                && (0. ..=65.).contains(&gap)
+                                && cost.text.to_ascii_lowercase().contains("tribute")
+                                && cost.text.bytes().any(|b| b.is_ascii_digit())
+                        })
+                    {
+                        continue;
+                    }
+                    let candidate = (rect, item.name_en.as_str());
+                    if found.is_some() && found != Some(candidate) {
+                        return None;
+                    }
+                    found = Some(candidate);
+                }
+            }
+        }
+        found
+    }
+
     pub fn scan(&self, frame: &RgbImage, grid: Grid) -> Vec<Match<'_>> {
         let rows = grid.2;
         let bounds = grid.bounds();
@@ -500,15 +586,7 @@ impl Reader {
                     // shortcut: Use the one-cell badge layout until larger captures are available.
                     let deferred = rows == RITUAL_ROWS
                         && (w, h) == (1, 1)
-                        && self
-                            .deferred_badge
-                            .find(
-                                frame,
-                                rect.x + 40..=rect.x + 46,
-                                rect.y + 39..=rect.y + 45,
-                                0.90,
-                            )
-                            .is_some();
+                        && self.has_deferred_badge(frame, rect);
                     let (refs, thresholds) = if deferred {
                         (self.deferred_refs.as_slice(), (0.84, 0.055))
                     } else {
@@ -1711,6 +1789,73 @@ mod tests {
         assert_eq!(matches.len(), 8);
         imageops::replace(&mut frame, &RgbImage::new(80, 32), 434, 255);
         assert!(reader.locate_unique_vendor(&frame).is_none());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn reads_the_hovered_deferred_omen_tooltip() {
+        let Ok(ocr) = crate::ocr::Ocr::english() else {
+            return;
+        };
+        let reader = Reader::load().unwrap();
+        let frame = image::load_from_memory(include_bytes!(
+            "../tests/fixtures/ritual-deferred-tooltip.png"
+        ))
+        .unwrap()
+        .into_rgb8();
+        let grid = Grid(317, 315, RITUAL_ROWS);
+        let rect = grid.slot(0, 0, 1, 1);
+        let pointer = Rect {
+            x: 350,
+            y: 350,
+            w: 1,
+            h: 1,
+        };
+        assert_eq!(
+            reader.hovered_reward(&frame, grid, pointer, &ocr),
+            Some((rect, "Omen of Dextral Annulment"))
+        );
+        assert_eq!(
+            reader.hovered_reward(&frame, grid, Rect { x: 420, ..pointer }, &ocr),
+            None
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn ritual_tooltip_identifies_other_reward_sizes() {
+        use crate::ocr::Line;
+        let reader = Reader::load().unwrap();
+        let grid = Grid(200, 350, RITUAL_ROWS);
+        for (name, w, h) in [("Divine Orb", 1, 1), ("Atziri's Acuity", 2, 2)] {
+            let rect = grid.slot(1, 1, w, h);
+            let center = rect.x as f32 + rect.w as f32 * 0.5;
+            let lines = [
+                Line {
+                    text: name.into(),
+                    left: center - 80.,
+                    right: center + 80.,
+                    y: rect.y as f32 - 220.,
+                },
+                Line {
+                    text: "1,500 Tribute".into(),
+                    left: center - 60.,
+                    right: center + 60.,
+                    y: rect.y as f32 - 24.,
+                },
+            ];
+            let pointer = Rect {
+                x: rect.x + rect.w - 10,
+                y: rect.y + rect.h - 10,
+                w: 1,
+                h: 1,
+            };
+            assert_eq!(
+                reader.reward_from_tooltip(&lines, grid, pointer),
+                Some((rect, name))
+            );
+            assert_eq!(reader.reward_from_tooltip(&lines[..1], grid, pointer), None);
+        }
     }
 
     #[test]
