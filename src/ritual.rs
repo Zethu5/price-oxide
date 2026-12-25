@@ -443,7 +443,16 @@ impl Reader {
                 y < rows as usize && occupied(frame, grid.slot(x as u32, y as u32, 1, 1))
             })
         });
-        let footprints = self.marked_footprints(frame, grid, refs_by_size, &occupied);
+        let mut footprints = self.marked_footprints(frame, grid, refs_by_size, &occupied);
+        let uncontested: Vec<_> = footprints
+            .iter()
+            .copied()
+            .filter(|&item| {
+                !footprints
+                    .iter()
+                    .any(|&other| item != other && item.overlaps(other))
+            })
+            .collect();
         let mut proposals = Vec::new();
         for y in 0..rows {
             for x in 0..COLUMNS {
@@ -456,7 +465,7 @@ impl Reader {
                         continue;
                     }
                     let rect = grid.slot(x, y, w, h);
-                    if footprints
+                    if uncontested
                         .iter()
                         .any(|&item| item != rect && item.overlaps(rect))
                     {
@@ -540,11 +549,21 @@ impl Reader {
                 }
             }
         }
-        // shortcut: Greedy selection can miss overlapping matches. Port the partitioner if fixtures show this problem.
         proposals.sort_by(|a, b| b.score.total_cmp(&a.score));
+        // Use the strongest full art match to resolve corners paired across adjacent items.
+        for item in &proposals {
+            if footprints.contains(&item.rect) {
+                footprints.retain(|&rect| rect == item.rect || !rect.overlaps(item.rect));
+            }
+        }
+        // shortcut: Greedy selection can miss overlapping matches. Port the partitioner if fixtures show this problem.
         let mut found: Vec<Match<'_>> = Vec::new();
         for item in proposals {
-            if found.iter().all(|other| !item.rect.overlaps(other.rect)) {
+            if footprints
+                .iter()
+                .all(|&rect| rect == item.rect || !rect.overlaps(item.rect))
+                && found.iter().all(|other| !item.rect.overlaps(other.rect))
+            {
                 found.push(item);
             }
         }
@@ -1562,6 +1581,50 @@ mod tests {
         assert_eq!(matches.len(), 3);
         imageops::replace(&mut frame, &RgbImage::new(40, 40), 885, 1014);
         assert!(reader.locate_stash_grid(&frame).is_none());
+    }
+
+    #[test]
+    fn ritual_matches_rise_of_the_phoenix() {
+        let reader = Reader::load().unwrap();
+        let crop =
+            image::load_from_memory(include_bytes!("../tests/fixtures/ritual-fire-shield.png"))
+                .unwrap()
+                .into_rgb8();
+        let mut frame = RgbImage::new(1920, 1440);
+        imageops::replace(&mut frame, &crop, 82, 221);
+        let grid = reader.locate(&frame).expect("Ritual tribute bar");
+        let shield = grid.slot(0, 2, 2, 3);
+        let matches = reader.scan(&frame, grid);
+        let mut overlapping = matches.iter().filter(|m| m.rect.overlaps(shield));
+        assert!(overlapping.next().is_some_and(|m| {
+            m.rect == shield && m.name == "Rise of the Phoenix" && !m.ambiguous
+        }));
+        assert!(overlapping.next().is_none());
+    }
+
+    #[test]
+    fn ritual_matches_gloves_and_ring_with_conflicting_corners() {
+        let reader = Reader::load().unwrap();
+        let crop = image::load_from_memory(include_bytes!(
+            "../tests/fixtures/ritual-demon-stitcher.png"
+        ))
+        .unwrap()
+        .into_rgb8();
+        let grid = Grid(49, 44, RITUAL_ROWS);
+        let bounds = grid.bounds();
+        let mut frame = RgbImage::new(bounds.x + bounds.w, bounds.y + bounds.h);
+        imageops::replace(&mut frame, &crop, 0, 0);
+        let matches = reader.scan(&frame, grid);
+        for (name, rect) in [
+            ("Demon Stitcher", grid.slot(0, 5, 2, 2)),
+            ("Ming's Heart", grid.slot(1, 3, 1, 1)),
+        ] {
+            let overlapping: Vec<_> = matches.iter().filter(|m| m.rect.overlaps(rect)).collect();
+            assert!(
+                matches!(overlapping.as_slice(), [m] if m.rect == rect && m.name == name && !m.ambiguous),
+                "Expected only {name} at {rect:?}"
+            );
+        }
     }
 
     #[test]

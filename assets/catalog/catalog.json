@@ -13938,12 +13938,12 @@
       "nameEn": "Rise of the Phoenix",
       "nameKo": "불사조의 비상",
       "kind": "unique",
-      "image": "images/905204408c8ad8382df60d95.png",
+      "image": "images/3a1be161acee786eb99a90e7.png",
       "width": 2,
       "height": 3,
       "source": "poe.ninja UniqueArmours (Forbidden Rites)",
-      "imageSource": "https://cdn.poe2db.tw/image/Art/2DItems/Offhand/Shields/Crest06.webp",
-      "art": "2DItems/Offhand/Shields/Crest06",
+      "imageSource": "https://cdn.poe2db.tw/image/Art/2DItems/Offhand/Shields/Uniques/RisenPhoenix.webp",
+      "art": "2DItems/Offhand/Shields/Uniques/RisenPhoenix",
       "maxStackSize": null
     },
     {
