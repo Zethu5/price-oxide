@@ -1,5 +1,5 @@
 use crate::{
-    Result,
+    Result, essence,
     market::{Prices, REFRESH_INTERVAL},
     ocr::Ocr,
     profiles::TooltipReader,
@@ -46,8 +46,13 @@ struct Label {
     position: PricePosition,
     text: Vec<u16>,
     color: COLORREF,
-    badge: Option<RuneshapeBadge>,
+    badge: Option<Badge>,
     inventory_log: Option<String>,
+}
+
+enum Badge {
+    Runeshape(RuneshapeBadge),
+    Essence { width: i32 },
 }
 
 struct RuneshapeBadge {
@@ -1174,6 +1179,27 @@ fn scan(
         right: origin.x + px(bounds.x + bounds.w),
         bottom: origin.y + px(bounds.y + bounds.h),
     };
+    if let Some(ocr) = cache_ocr
+        && let Ok(Some(encounter)) = essence::scan(ocr, &frame, reader.essence_names())
+    {
+        let screen = place(Rect {
+            x: 0,
+            y: 0,
+            w: frame.width(),
+            h: frame.height(),
+        });
+        let labels = essence_labels(
+            encounter,
+            px,
+            px(frame.width()),
+            label_font_height(game),
+            prices,
+            &settings.price_unit,
+        );
+        if render(hwnd, game, screen, labels) {
+            return Some("Essence encounter");
+        }
+    }
     let grid_item = |rect, name, ambiguous: bool| {
         (
             rect,
@@ -1393,6 +1419,88 @@ fn scan(
     render(hwnd, game, place(bounds), labels).then_some(name)
 }
 
+fn essence_labels(
+    encounter: essence::Encounter<'_>,
+    px: impl Fn(u32) -> i32,
+    screen_width: i32,
+    font: i32,
+    prices: Option<&Prices>,
+    unit: &str,
+) -> Vec<Label> {
+    let rows: Vec<_> = encounter
+        .rows
+        .into_iter()
+        .map(|(y, name)| (y, essence::price_text(prices, name, unit)))
+        .collect();
+    let width =
+        rows.iter().map(|(_, text)| text.len()).max().unwrap_or(0) as i32 * font * 2 / 3 + font;
+    let gap = font;
+    let right = px(encounter.right) + gap;
+    let left = px(encounter.left) - gap - width;
+    let x = if right + width + gap <= screen_width {
+        right
+    } else if left >= gap {
+        left
+    } else {
+        // shortcut: Skip badges if neither side fits. Add another position when a capture shows this case.
+        return Vec::new();
+    };
+    rows.into_iter()
+        .map(|(y, text)| Label {
+            x,
+            y: px(y),
+            position: Middle,
+            color: if text == "No price" {
+                rgb(176, 179, 186)
+            } else {
+                rgb(255, 220, 151)
+            },
+            text: text.encode_utf16().collect(),
+            badge: Some(Badge::Essence { width }),
+            inventory_log: None,
+        })
+        .collect()
+}
+
+#[cfg(test)]
+#[test]
+fn essence_labels_stay_next_to_the_tooltip() {
+    let mut prices = Prices::default();
+    prices
+        .by_name
+        .insert("Perfect Essence of Sorcery".into(), 1.25);
+    let labels = |left, right| {
+        essence_labels(
+            essence::Encounter {
+                left,
+                right,
+                rows: vec![
+                    (280, "Perfect Essence of Sorcery"),
+                    (320, "Greater Essence of Abrasion"),
+                ],
+            },
+            |n| n as i32,
+            1032,
+            16,
+            Some(&prices),
+            "div",
+        )
+    };
+    let right = labels(275, 837);
+    assert_eq!(
+        right.iter().map(|row| (row.x, row.y)).collect::<Vec<_>>(),
+        [(853, 280), (853, 320)]
+    );
+    assert_eq!(String::from_utf16_lossy(&right[0].text), "1.25 div");
+    assert_eq!(String::from_utf16_lossy(&right[1].text), "No price");
+    let left = labels(400, 990);
+    let Some(Badge::Essence { width }) = left[0].badge else {
+        panic!("Missing badge")
+    };
+    assert_eq!(left[0].x + width, 384);
+    assert!(labels(20, 1000).is_empty());
+}
+
 fn price_labels(
     matches: Vec<(Rect, Option<&str>, u16, PricePosition)>,
     bounds: Rect,
@@ -1460,12 +1568,12 @@ fn price_labels(
                     .encode_utf16()
                     .collect(),
                     color: 0,
-                    badge: Some(RuneshapeBadge {
+                    badge: Some(Badge::Runeshape(RuneshapeBadge {
                         row,
                         scale: px(100) as f32 / 100.,
                         best: !estimate && price.is_some() && price == top,
                         estimate,
-                    }),
+                    })),
                     inventory_log: None,
                 };
             }
@@ -1687,7 +1795,9 @@ fn overlay_labels_apply_the_cutoff_in_the_selected_currency() {
         ("6 Orb of Alchemy", false),
         ("8 Orb of Alchemy", true),
     ]) {
-        let badge = label.badge.as_ref().unwrap();
+        let Some(Badge::Runeshape(badge)) = &label.badge else {
+            panic!("Missing Runeshape badge");
+        };
         assert_eq!(String::from_utf16(&label.text).unwrap(), text);
         assert_eq!(
             (label.x, label.y, badge.scale, badge.best),
@@ -1747,10 +1857,10 @@ fn runeshape_badges_show_known_rewards_without_prices_and_preserve_level() {
     let actual: Vec<_> = labels
         .iter()
         .map(|label| {
-            (
-                String::from_utf16(&label.text).unwrap(),
-                label.badge.as_ref().unwrap().best,
-            )
+            let Some(Badge::Runeshape(badge)) = &label.badge else {
+                panic!("Missing Runeshape badge");
+            };
+            (String::from_utf16(&label.text).unwrap(), badge.best)
         })
         .collect();
     assert_eq!(
@@ -1832,7 +1942,9 @@ fn runeshape_unique_estimates_do_not_compete_with_regular_prices() {
     let actual: Vec<_> = labels
         .iter()
         .map(|label| {
-            let badge = label.badge.as_ref().unwrap();
+            let Some(Badge::Runeshape(badge)) = &label.badge else {
+                panic!("Missing Runeshape badge");
+            };
             (
                 String::from_utf16(&label.text).unwrap(),
                 badge.estimate,
@@ -2166,9 +2278,43 @@ unsafe extern "system" fn paint(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> L
                 SetBkColor(dc, rgb(16, 16, 16));
                 LABELS.with(|labels| {
                     for label in labels.borrow().iter() {
-                        if let Some(badge) = &label.badge {
-                            paint_runeshape_badge(dc, label, badge, rect.right);
-                            continue;
+                        match &label.badge {
+                            Some(Badge::Runeshape(badge)) => {
+                                paint_runeshape_badge(dc, label, badge, rect.right);
+                                continue;
+                            }
+                            Some(Badge::Essence { width }) => {
+                                let mut area = RECT {
+                                    left: label.x,
+                                    right: label.x + width,
+                                    top: label.y - line_height / 2 - 3,
+                                    bottom: label.y + (line_height + 1) / 2 + 3,
+                                };
+                                let brush = GetStockObject(DC_BRUSH);
+                                let previous = SelectObject(dc, brush);
+                                SetDCBrushColor(dc, rgb(30, 25, 21));
+                                FillRect(dc, &area, brush);
+                                SetDCBrushColor(dc, rgb(176, 141, 99));
+                                FrameRect(dc, &area, brush);
+                                SelectObject(dc, previous);
+                                SetTextAlign(dc, TA_LEFT | TA_TOP);
+                                SetTextColor(dc, label.color);
+                                SetBkMode(dc, TRANSPARENT as i32);
+                                DrawTextW(
+                                    dc,
+                                    label.text.as_ptr(),
+                                    label.text.len() as i32,
+                                    &mut area,
+                                    DT_CENTER
+                                        | DT_VCENTER
+                                        | DT_SINGLELINE
+                                        | DT_END_ELLIPSIS
+                                        | DT_NOPREFIX,
+                                );
+                                SetBkMode(dc, OPAQUE as i32);
+                                continue;
+                            }
+                            None => {}
                         }
                         let (align, y) = match label.position {
                             Middle => (TA_CENTER | TA_TOP, label.y - line_height / 2),

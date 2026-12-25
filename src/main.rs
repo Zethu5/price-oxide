@@ -5,6 +5,8 @@
 
 mod anchor;
 mod assets;
+#[cfg(windows)]
+mod essence;
 mod logging;
 mod market;
 #[cfg(windows)]

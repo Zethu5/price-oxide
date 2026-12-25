@@ -117,6 +117,14 @@ pub struct Reader {
 }
 
 impl Reader {
+    #[cfg(windows)]
+    pub fn essence_names(&self) -> impl Iterator<Item = &str> {
+        self.items
+            .iter()
+            .filter(|item| item.kind == "currency" && crate::essence::is_name(&item.name_en))
+            .map(|item| item.name_en.as_str())
+    }
+
     pub fn load() -> Result<Self> {
         let items =
             serde_json::from_slice::<Catalog>(assets::bytes("catalog/catalog.json")?)?.items;

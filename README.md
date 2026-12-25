@@ -22,6 +22,8 @@ Official releases also check at startup and every five minutes. You can install 
 
 Select your league and currency, set a minimum price, and choose what the overlay scans. Turn on **Scan automatically** to scan without pressing **Alt+F**.
 
+Hover over an imprisoned monster to see a market price beside each recognized essence. The overlay shows **No price** when no quote is available.
+
 ![Settings tab showing price controls, scan options, and hotkeys](docs/screenshots/settings.png)
 
 ### Rumours

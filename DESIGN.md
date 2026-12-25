@@ -46,6 +46,7 @@ colors:
 
 - [observed] The theme disables UI transitions. The footer shows a spinner while it waits for overlay rates.
 - [observed] Settings saves changes automatically and reports save errors in the footer. Logs shows loading, empty, and error states.
+- [observed] The Settings footer shows update status and a spinner while the app prepares an update.
 
 ## Accessibility
 
@@ -53,10 +54,21 @@ colors:
 - [observed] The app uses text as well as color for errors.
 - [inferred confidence=medium] Keep keyboard focus visible. Test layout at Windows display scaling settings before changing text or control sizes.
 
+## In-game Overlay
+
+- [observed] The overlay lets pointer input pass through to the game. Prices stay in separate labels from the game text.
+- [observed] Standard labels use bold Segoe UI on a dark background. The font size changes with the Windows display scale.
+- [observed] Runeshape rewards use bordered plaques beside their rows. Gold marks the highest price. Purple and the words “Up to” mark estimates.
+- [observed] Essence encounters use a compact column of dark, bordered badges. The badges show prices or the words “No price.”
+- [inferred confidence=high] Align new price badges with their source rows. Keep item names and icons clear. Use text to indicate a missing price.
+
 ## Source Evidence & Confidence
 
 - [observed] path: `src/ui.rs`
-  sha256: `d50911afd680dc657ce7d17b92940f8cc33b4603ba4173f59bca71e85a2db5bd`
+  sha256: `7776dea9aeb8a5ee067aaa719e5888143cc679398c1dd09e16b2806b3c3c88d9`
+  confidence: high
+- [observed] path: `src/windows.rs`
+  sha256: `59028a1b94918996165703d1d10d5c32be363dbbd79a0b767122acf1b887b661`
   confidence: high
 - [observed] path: `assets/app-icon.png`
   sha256: `e6b8526a9bc2a597853a4d24b75138390dd33c53fb31273cf340f78c52cae503`
@@ -70,5 +82,5 @@ colors:
 
 ## Known Gaps & Exceptions
 
-- [observed] This baseline covers the Windows Settings interface. The legacy HTML guide and in-game overlay are separate surfaces.
-- [inferred confidence=low] Screen reader output, high-DPI clipping, and contrast have not been measured for this draft.
+- [observed] This baseline covers Windows Settings and in-game price labels. It does not cover the legacy HTML guide.
+- [inferred confidence=low] This guide does not establish screen reader behavior, clipping at high display scales, or measured contrast.
