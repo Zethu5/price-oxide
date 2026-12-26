@@ -934,7 +934,7 @@
      "y": 793.5,
      "w": 64,
      "h": 64,
-     "name": "Essence of Hysteria"
+     "alternatives": ["Essence of Hysteria", "Essence of Delirium"]
     },
     {
      "x": 482,
@@ -948,7 +948,7 @@
      "y": 874.5,
      "w": 64,
      "h": 64,
-     "name": "Essence of Delirium"
+     "alternatives": ["Essence of Hysteria", "Essence of Delirium"]
     },
     {
      "x": 482,

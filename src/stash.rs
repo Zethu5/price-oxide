@@ -538,6 +538,31 @@ mod tests {
     use super::*;
 
     #[test]
+    fn reads_delirium_art_in_the_essence_tab() {
+        let reader = Reader::load().unwrap();
+        let art = ritual::Reader::load().unwrap();
+        let tab = reader
+            .tabs
+            .iter()
+            .find(|tab| tab.spec.kind == "Essence")
+            .unwrap();
+        let open = Open {
+            tab,
+            offset: (0, 0),
+        };
+        let screenshot = image::load_from_memory(include_bytes!(
+            "../tests/fixtures/stash-essence-delirium.png"
+        ))
+        .unwrap()
+        .into_rgb8();
+        let crop = imageops::crop_imm(&screenshot, 12, 12, 64, 64).to_image();
+        let mut frame = RgbImage::new(2560, 1440);
+        imageops::replace(&mut frame, &crop, 379, 762);
+        let reading = open.scan(&frame, &art).unwrap();
+        assert_eq!(reading.items[0].1, "Essence of Delirium");
+    }
+
+    #[test]
     fn reads_dark_icons_in_orbs_and_abyss_tabs() {
         let reader = Reader::load().unwrap();
         let art = ritual::Reader::load().unwrap();
