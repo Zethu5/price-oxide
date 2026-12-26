@@ -413,13 +413,21 @@ impl Prices {
     }
 
     pub fn label(&self, divine: f64) -> String {
-        let (value, unit) = ["ex", "chaos"]
-            .into_iter()
-            .find_map(|unit| {
-                let rate = self.divine_per_unit(unit)?;
-                (rate < 1. && divine <= 99. * rate).then(|| (divine / rate, unit))
-            })
-            .unwrap_or((divine, "div"));
+        let rates = ["ex", "chaos"].into_iter().filter_map(|unit| {
+            let rate = self.divine_per_unit(unit)?;
+            (rate < 1.).then_some((rate, unit))
+        });
+        let (rate, unit) = if divine < 1. {
+            rates
+                .clone()
+                .filter(|(rate, _)| *rate <= divine)
+                .max_by(|a, b| a.0.total_cmp(&b.0))
+                .or_else(|| rates.min_by(|a, b| a.0.total_cmp(&b.0)))
+                .unwrap_or((1., "div"))
+        } else {
+            (1., "div")
+        };
+        let value = divine / rate;
         let decimals = if value.abs() >= 10. { 1 } else { 2 };
         let text = format!("{value:.decimals$}");
         format!(
@@ -450,27 +458,31 @@ mod tests {
     }
 
     #[test]
-    fn shortens_price_labels_with_higher_currencies() {
+    fn promotes_price_labels_at_live_exchange_thresholds() {
         let mut prices = Prices {
             ex_per_div: 100.,
             chaos_per_div: Some(10.),
             ..Prices::default()
         };
         for (divine, expected) in [
-            (0.42, "42 ex"),
-            (0.99, "99 ex"),
-            (0.995, "9.95 chaos"),
-            (4.2, "42 chaos"),
-            (4.25, "42.5 chaos"),
+            (0.005, "0.5 ex"),
+            (0.09, "9 ex"),
+            (0.1, "1 chaos"),
+            (0.14, "1.4 chaos"),
+            (0.99, "9.9 chaos"),
+            (1., "1 div"),
+            (1.4, "1.4 div"),
             (42., "42 div"),
             (420., "420 div"),
         ] {
             assert_eq!(prices.label(divine), expected);
         }
         prices.chaos_per_div = None;
-        assert_eq!(prices.label(4.2), "4.2 div");
+        assert_eq!(prices.label(0.14), "14 ex");
+        assert_eq!(prices.label(1.4), "1.4 div");
         prices.chaos_per_div = Some(200.);
-        assert_eq!(prices.label(4.2), "4.2 div");
+        assert_eq!(prices.label(0.005), "1 chaos");
+        assert_eq!(prices.label(0.01), "1 ex");
     }
 
     #[test]
@@ -525,10 +537,10 @@ mod tests {
         };
         for prices in [&settings_prices, &overlay_prices] {
             settings.price_unit = "ex".into();
-            assert_eq!(prices.label(1.), "5 chaos");
+            assert_eq!(prices.label(0.4), "2 chaos");
             assert_eq!(prices.floor_divine(&settings), 0.3);
             settings.price_unit = "chaos".into();
-            assert_eq!(prices.label(1.), "5 chaos");
+            assert_eq!(prices.label(0.4), "2 chaos");
             assert_eq!(prices.floor_divine(&settings), 1.);
         }
         assert_eq!(overlay_prices.by_name["Shield"], 1.);
@@ -555,8 +567,8 @@ mod tests {
         ]})).unwrap(), true, false).unwrap();
         #[cfg(windows)]
         assert_eq!(prices.match_text("o r B"), Some(0.2));
-        assert_eq!(prices.label(prices.by_name["Orb"]), "10 ex");
-        assert_eq!(prices.label(prices.by_name["Shield"]), "50 ex");
+        assert_eq!(prices.label(prices.by_name["Orb"]), "2 chaos");
+        assert_eq!(prices.label(prices.by_name["Shield"]), "1 div");
 
         let settings = crate::settings::Settings {
             price_unit: "Orb".into(),

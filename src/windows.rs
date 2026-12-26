@@ -458,9 +458,9 @@ fn settings_reads_the_active_snapshot_when_a_rate_disappears_and_returns() {
         ..Settings::default()
     };
     for (rate, label, floor) in [
-        (40., "40 ex", 0.25),
-        (0., "1 div", 0.25),
-        (20., "20 ex", 0.5),
+        (40., "20 ex", 0.25),
+        (0., "0.5 div", 0.25),
+        (20., "10 ex", 0.5),
     ] {
         let active: Prices = serde_json::from_value(serde_json::json!({
             "league": "Standard", "ex_per_div": rate, "currency": {}
@@ -478,7 +478,7 @@ fn settings_reads_the_active_snapshot_when_a_rate_disappears_and_returns() {
             active.divine_per_unit(&settings.price_unit)
         );
         for book in [&active, &displayed] {
-            assert_eq!(book.label(1.), label);
+            assert_eq!(book.label(0.5), label);
             assert_eq!(book.floor_divine(&settings), floor);
         }
     }
@@ -1805,7 +1805,7 @@ fn overlay_labels_apply_the_cutoff_in_the_selected_currency() {
     for (label, (text, best)) in
         badges
             .iter()
-            .zip([("40 ex", true), ("30 ex", false), ("40 ex", true)])
+            .zip([("1 div", true), ("30 ex", false), ("1 div", true)])
     {
         let Some(Badge::Runeshape(badge)) = &label.badge else {
             panic!("Missing Runeshape badge");
