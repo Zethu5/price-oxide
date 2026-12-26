@@ -45,6 +45,7 @@ struct Label {
     y: i32,
     position: PricePosition,
     text: Vec<u16>,
+    item_width: Option<i32>,
     color: COLORREF,
     badge: Option<Badge>,
     inventory_log: Option<String>,
@@ -1126,6 +1127,7 @@ impl Lookup {
                 y: px(35) - 3,
                 position: BottomRight,
                 text: held.label.encode_utf16().collect(),
+                item_width: None,
                 color: rgb(255, 230, 145),
                 badge: None,
                 inventory_log: None,
@@ -1339,6 +1341,7 @@ fn scan(
                     y: px(line.bottom - bounds.y),
                     position: BottomRight,
                     text: line.text.encode_utf16().collect(),
+                    item_width: None,
                     color: rgb(255, 255, 255),
                     badge: None,
                     inventory_log: None,
@@ -1374,6 +1377,7 @@ fn scan(
                         y,
                         position: Top,
                         text: hint.text.encode_utf16().collect(),
+                        item_width: None,
                         color: rgb(240, 239, 235),
                         badge: None,
                         inventory_log: None,
@@ -1453,6 +1457,7 @@ fn essence_labels(
                 rgb(255, 220, 151)
             },
             text: text.encode_utf16().collect(),
+            item_width: None,
             badge: Some(Badge::Essence { width }),
             inventory_log: None,
         })
@@ -1564,6 +1569,7 @@ fn price_labels(
                     .encode_utf16()
                     .collect(),
                     color: 0,
+                    item_width: None,
                     badge: Some(Badge::Runeshape(RuneshapeBadge {
                         row,
                         scale: px(100) as f32 / 100.,
@@ -1604,6 +1610,14 @@ fn price_labels(
                 y,
                 position,
                 text: text.encode_utf16().collect(),
+                item_width: Some(match position {
+                    Middle | Top => {
+                        let left = px(rect.x - bounds.x);
+                        let right = px(rect.x + rect.w - bounds.x);
+                        2 * (center_x - left).min(right - center_x)
+                    }
+                    BottomRight => x - px(rect.x - bounds.x),
+                }),
                 color,
                 badge: None,
                 inventory_log: (panel == PricePanel::Inventory).then(|| {
@@ -1678,6 +1692,11 @@ fn overlay_prices_leave_item_counters_visible() {
                 BottomRight => (67, 67, BottomRight),
             };
             assert_eq!((label.x, label.y, label.position), expected, "{name}");
+            assert_eq!(
+                label.item_width,
+                Some(if position == BottomRight { 67 } else { 70 }),
+                "{name}"
+            );
             assert_eq!(
                 String::from_utf16(&label.text).unwrap(),
                 if ambiguous {
@@ -2211,6 +2230,84 @@ fn label_font_height(hwnd: HWND) -> i32 {
     (unsafe { GetDpiForWindow(hwnd) }.max(96) as i32 * 16 / 96).clamp(12, 24)
 }
 
+fn label_font(height: i32) -> HFONT {
+    unsafe {
+        CreateFontW(
+            -height,
+            0,
+            0,
+            0,
+            FW_BOLD as i32,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            windows_sys::w!("Segoe UI"),
+        )
+    }
+}
+
+fn text_width(dc: HDC, text: &[u16]) -> Option<i32> {
+    let mut extent = SIZE::default();
+    (unsafe { GetTextExtentPoint32W(dc, text.as_ptr(), text.len() as i32, &mut extent) } != 0)
+        .then_some(extent.cx)
+}
+
+fn select_fitting_price_font(
+    dc: HDC,
+    text: &[u16],
+    width: i32,
+    height: i32,
+) -> Option<(HFONT, HGDIOBJ)> {
+    if width <= 0 || text_width(dc, text)? <= width {
+        return None;
+    }
+    unsafe {
+        for height in (1..height).rev() {
+            let font = label_font(height);
+            if font.is_null() {
+                continue;
+            }
+            let previous = SelectObject(dc, font);
+            if !previous.is_null() {
+                if text_width(dc, text).is_some_and(|measured| measured <= width) {
+                    return Some((font, previous));
+                }
+                SelectObject(dc, previous);
+            }
+            DeleteObject(font);
+        }
+    }
+    None
+}
+
+#[test]
+fn shrinks_prices_only_when_they_exceed_the_item_width() {
+    unsafe {
+        let dc = CreateCompatibleDC(null_mut());
+        assert!(!dc.is_null());
+        let font = label_font(24);
+        assert!(!font.is_null());
+        let original = SelectObject(dc, font);
+        assert!(!original.is_null());
+        let text: Vec<_> = "12.34 chaos".encode_utf16().collect();
+        let width = text_width(dc, &text).unwrap();
+        assert!(select_fitting_price_font(dc, &text, width, 24).is_none());
+        let available = width / 2;
+        let (smaller, previous) = select_fitting_price_font(dc, &text, available, 24).unwrap();
+        assert!(text_width(dc, &text).unwrap() <= available);
+        assert_eq!(previous, font);
+        SelectObject(dc, original);
+        DeleteObject(smaller);
+        DeleteObject(font);
+        DeleteDC(dc);
+    }
+}
+
 unsafe extern "system" fn paint(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     unsafe {
         match msg {
@@ -2237,22 +2334,7 @@ unsafe extern "system" fn paint(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> L
                 GetClientRect(hwnd, &mut rect);
                 FillRect(dc, &rect, GetStockObject(BLACK_BRUSH));
                 let height = label_font_height(hwnd);
-                let font = CreateFontW(
-                    -height,
-                    0,
-                    0,
-                    0,
-                    FW_BOLD as i32,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    windows_sys::w!("Segoe UI"),
-                );
+                let font = label_font(height);
                 let old = SelectObject(
                     dc,
                     if font.is_null() {
@@ -2309,14 +2391,31 @@ unsafe extern "system" fn paint(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> L
                             }
                             None => {}
                         }
+                        let smaller_font = label.item_width.and_then(|width| {
+                            select_fitting_price_font(dc, &label.text, width, height)
+                        });
                         let (align, y) = match label.position {
-                            Middle => (TA_CENTER | TA_TOP, label.y - line_height / 2),
+                            Middle => {
+                                let mut metrics = TEXTMETRICW::default();
+                                let height = if smaller_font.is_some()
+                                    && GetTextMetricsW(dc, &mut metrics) != 0
+                                {
+                                    metrics.tmHeight
+                                } else {
+                                    line_height
+                                };
+                                (TA_CENTER | TA_TOP, label.y - height / 2)
+                            }
                             Top => (TA_CENTER | TA_TOP, label.y),
                             BottomRight => (TA_RIGHT | TA_BOTTOM, label.y),
                         };
                         SetTextAlign(dc, align);
                         SetTextColor(dc, label.color);
                         TextOutW(dc, label.x, y, label.text.as_ptr(), label.text.len() as i32);
+                        if let Some((font, previous)) = smaller_font {
+                            SelectObject(dc, previous);
+                            DeleteObject(font);
+                        }
                     }
                 });
                 if !old.is_null() {
