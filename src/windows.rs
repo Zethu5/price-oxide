@@ -477,7 +477,7 @@ fn settings_reads_the_active_snapshot_when_a_rate_disappears_and_returns() {
             active.divine_per_unit(&settings.price_unit)
         );
         for book in [&active, &displayed] {
-            assert_eq!(book.label(1., &settings.price_unit), label);
+            assert_eq!(book.label(1.), label);
             assert_eq!(book.floor_divine(&settings), floor);
         }
     }
@@ -1030,7 +1030,6 @@ impl Lookup {
             signature,
             label: "…".into(),
         });
-        let unit = settings.price_unit.clone();
         let (send, reply) = mpsc::channel();
         self.reply = Some(reply);
         thread::spawn(move || {
@@ -1038,7 +1037,7 @@ impl Lookup {
                 quote.divine.map_or_else(
                     || "–".into(),
                     |divine| {
-                        let price = prices.label(divine, &unit);
+                        let price = prices.label(divine);
                         if quote.unpriced == 0 {
                             price
                         } else {
@@ -1194,7 +1193,6 @@ fn scan(
             px(frame.width()),
             label_font_height(game),
             prices,
-            &settings.price_unit,
         );
         if render(hwnd, game, screen, labels) {
             return Some("Essence encounter");
@@ -1425,12 +1423,11 @@ fn essence_labels(
     screen_width: i32,
     font: i32,
     prices: Option<&Prices>,
-    unit: &str,
 ) -> Vec<Label> {
     let rows: Vec<_> = encounter
         .rows
         .into_iter()
-        .map(|(y, name)| (y, essence::price_text(prices, name, unit)))
+        .map(|(y, name)| (y, essence::price_text(prices, name)))
         .collect();
     let width =
         rows.iter().map(|(_, text)| text.len()).max().unwrap_or(0) as i32 * font * 2 / 3 + font;
@@ -1483,7 +1480,6 @@ fn essence_labels_stay_next_to_the_tooltip() {
             1032,
             16,
             Some(&prices),
-            "div",
         )
     };
     let right = labels(275, 837);
@@ -1559,9 +1555,9 @@ fn price_labels(
                     position: BottomRight,
                     text: match price {
                         Some(value) if estimate => {
-                            format!("Up to {}", book.label(value, &settings.price_unit))
+                            format!("Up to {}", book.label(value))
                         }
-                        Some(value) => book.label(value, &settings.price_unit),
+                        Some(value) => book.label(value),
                         None if estimate => "No estimate".into(),
                         None => "No price".into(),
                     }
@@ -1600,7 +1596,7 @@ fn price_labels(
             };
             let text = match price {
                 Some(value) if value < floor => "<".into(),
-                Some(value) => book.label(value, &settings.price_unit),
+                Some(value) => book.label(value),
                 None => "?".into(),
             };
             Label {
@@ -1687,7 +1683,7 @@ fn overlay_prices_leave_item_counters_visible() {
                 if ambiguous {
                     "?".into()
                 } else {
-                    book.label(book.by_name[name], "div")
+                    book.label(book.by_name[name])
                 },
                 "{name}"
             );
@@ -1736,8 +1732,8 @@ fn overlay_labels_apply_the_cutoff_in_the_selected_currency() {
             if panel == PricePanel::Inventory {
                 let expected = [
                     "Below -> <",
-                    "At -> 4 Orb of Alchemy",
-                    "Above -> 6 Orb of Alchemy",
+                    "At -> 20 ex",
+                    "Above -> 30 ex",
                     "ambiguous match -> ?",
                 ];
                 assert_eq!(
@@ -1770,10 +1766,7 @@ fn overlay_labels_apply_the_cutoff_in_the_selected_currency() {
         PricePanel::Inventory,
         PricePanel::Corpse,
     ] {
-        assert_eq!(
-            labels(panel),
-            ["<", "4 Orb of Alchemy", "6 Orb of Alchemy", "?"]
-        );
+        assert_eq!(labels(panel), ["<", "20 ex", "30 ex", "?"]);
     }
     let badges = price_labels(
         vec![
@@ -1790,11 +1783,11 @@ fn overlay_labels_apply_the_cutoff_in_the_selected_currency() {
         &prefs,
     );
     assert_eq!(badges.len(), 3);
-    for (label, (text, best)) in badges.iter().zip([
-        ("8 Orb of Alchemy", true),
-        ("6 Orb of Alchemy", false),
-        ("8 Orb of Alchemy", true),
-    ]) {
+    for (label, (text, best)) in
+        badges
+            .iter()
+            .zip([("40 ex", true), ("30 ex", false), ("40 ex", true)])
+    {
         let Some(Badge::Runeshape(badge)) = &label.badge else {
             panic!("Missing Runeshape badge");
         };

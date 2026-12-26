@@ -7,6 +7,7 @@ use std::{collections::BTreeMap, fs, path::PathBuf};
 pub struct Settings {
     pub league: Option<String>,
     pub auto_scan: bool,
+    // Keep the saved key for the cutoff currency.
     pub price_unit: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub price_floor: Option<f64>,

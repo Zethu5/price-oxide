@@ -782,26 +782,44 @@ impl Window {
                                 preview.and_then(|result| result.as_ref().err()),
                             ),
                         };
-                        let unit_label = label(ui, "Prices in", 130.);
-                        let ctx = ui.ctx().clone();
-                        let popup_margin = egui::Frame::popup(ui.style()).total_margin().sum().y;
-                        let popup_height = (900. + popup_margin).min(ctx.content_rect().height());
-                        let style = ctx.global_style();
-                        let mut popup_style = (*style).clone();
-                        // egui caches the popup size. Use a new ID when its height budget or row count changes.
-                        popup_style.spacing.default_area_size.y = popup_height;
-                        ctx.set_global_style(popup_style);
-                        let rate_rows = book.map_or(0, |book| book.units().count());
-                        let popup_salt = ("unit", popup_height as u32, rate_rows);
-                        let response = egui::ComboBox::from_id_salt(popup_salt)
-                            .width(210.)
-                            .height(popup_height - popup_margin)
-                            .truncate()
-                            .selected_text(unit_name(&s.price_unit))
-                            .show_ui(ui, |ui| {
-                                ui.selectable_value(&mut s.price_unit, "div".into(), "Divine Orb");
-                                if let Some(book) = book {
-                                    for unit in book.units() {
+                        let rate_for = |unit: &str| {
+                            if unit_name(unit) == "Divine Orb" {
+                                Some(1.)
+                            } else {
+                                book.and_then(|book| book.divine_per_unit(unit))
+                            }
+                        };
+                        let rate = rate_for(&s.price_unit);
+                        let amount = s
+                            .price_floor
+                            .or_else(|| rate.map(|rate| (s.floor_divine / rate).min(f64::MAX)));
+                        let floor_label = label(ui, "Hide prices below", 130.);
+                        ui.horizontal(|ui| {
+                            let mut floor = amount.unwrap_or_default();
+                            if amount.is_none() {
+                                ui.label("—").labelled_by(floor_label.id);
+                            } else if ui
+                                .add(
+                                    egui::DragValue::new(&mut floor)
+                                        .speed(0.01)
+                                        .custom_formatter(|value, _| value.to_string())
+                                        .range(0.0..=f64::MAX),
+                                )
+                                .labelled_by(floor_label.id)
+                                .changed()
+                                && floor.is_finite()
+                            {
+                                s.price_floor = Some(floor);
+                            }
+                            let previous = s.price_unit.clone();
+                            egui::ComboBox::from_id_salt("cutoff_unit")
+                                .width(145.)
+                                .truncate()
+                                .selected_text(unit_name(&s.price_unit))
+                                .show_ui(ui, |ui| {
+                                    for unit in
+                                        book.into_iter().flat_map(Prices::units).chain(["div"])
+                                    {
                                         if ui
                                             .selectable_label(s.price_unit == unit, unit_name(unit))
                                             .clicked()
@@ -809,66 +827,21 @@ impl Window {
                                             s.price_unit = unit.into();
                                         }
                                     }
-                                }
-                            })
-                            .response
-                            .labelled_by(unit_label.id);
-                        ctx.set_global_style(style);
-                        let popup = egui::Popup::default_response_id(&response);
-                        let popup_key = ui.make_persistent_id("unit-popup");
-                        let previous = ui.data_mut(|data| {
-                            let previous = data.get_temp::<egui::Id>(popup_key);
-                            data.insert_temp(popup_key, popup);
-                            previous
-                        });
-                        if let Some(previous) = previous
-                            && previous != popup
-                            && egui::Popup::is_id_open(&ctx, previous)
-                        {
-                            egui::Popup::open_id(&ctx, popup);
-                            ctx.request_repaint();
-                        }
-                        ui.end_row();
-
-                        let rate = if s.price_unit == "div" {
-                            Some(1.)
-                        } else {
-                            book.and_then(|book| book.divine_per_unit(&s.price_unit))
-                        };
-                        let floor_label = label(ui, "Hide prices below", 130.);
-                        if let Some(rate) = rate {
-                            let mut floor = s.price_floor.unwrap_or(s.floor_divine / rate);
-                            if !floor.is_finite() {
-                                floor = f64::MAX;
-                            }
-                            ui.horizontal(|ui| {
-                                if ui
-                                    .add(
-                                        egui::DragValue::new(&mut floor)
-                                            .speed(0.01)
-                                            .custom_formatter(|value, _| value.to_string())
-                                            .range(0.0..=f64::MAX),
-                                    )
-                                    .labelled_by(floor_label.id)
-                                    .changed()
-                                    && floor.is_finite()
-                                {
-                                    s.price_floor = Some(floor);
-                                }
-                                ui.add(egui::Label::new(unit_name(&s.price_unit)).truncate());
-                            });
-                            if let Some(divine) =
-                                s.price_floor.map(|floor| floor * rate).filter(|value| {
-                                    value.is_finite() && (override_league.is_none() || use_overlay)
                                 })
-                            {
-                                s.floor_divine = divine;
+                                .response
+                                .labelled_by(floor_label.id)
+                                .on_hover_text("Cutoff currency");
+                            if s.price_unit != previous && amount.is_some() {
+                                s.price_floor = Some(floor);
                             }
-                        } else if let Some(book) = book {
-                            ui.label(book.label(s.floor_divine, "div"))
-                                .labelled_by(floor_label.id);
-                        } else {
-                            ui.label("Rate not verified").labelled_by(floor_label.id);
+                        });
+                        let rate = rate_for(&s.price_unit);
+                        if let Some(divine) =
+                            s.price_floor.zip(rate).map(|(floor, rate)| floor * rate)
+                            && divine.is_finite()
+                            && (override_league.is_none() || use_overlay)
+                        {
+                            s.floor_divine = divine;
                         }
                         ui.end_row();
 
@@ -892,7 +865,13 @@ impl Window {
                                 }
                                 (None, None) => caption(ui, "Loading currency rates…"),
                                 (Some(_), None) if rate.is_none() => {
-                                    caption(ui, "No rate. Prices and cutoff use Divine Orbs.");
+                                    caption(
+                                        ui,
+                                        format!(
+                                            "Rate unavailable. Cutoff: {} div.",
+                                            s.floor_divine
+                                        ),
+                                    );
                                 }
                                 (Some(book), None) if use_overlay => {
                                     caption(ui, format!("Overlay rates: {}", book.league))

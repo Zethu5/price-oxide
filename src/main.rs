@@ -215,7 +215,7 @@ fn run() -> Result<()> {
                 Some(value) => println!(
                     "{name} ({}): {} ({} matching listings)",
                     book.league,
-                    book.label(value, &settings.price_unit),
+                    book.label(value),
                     answer.total
                 ),
                 None => println!(
@@ -237,7 +237,7 @@ fn run() -> Result<()> {
         println!("{}: {} prices loaded", book.league, book.by_name.len());
         for name in ["An Audience with the King", "Divine Orb", "Exalted Orb"] {
             if let Some(&value) = book.by_name.get(name) {
-                println!("{name}: {}", book.label(value, &settings.price_unit));
+                println!("{name}: {}", book.label(value));
             }
         }
         return Ok(());

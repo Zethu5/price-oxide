@@ -23,12 +23,9 @@ fn key(text: &str) -> String {
         .collect()
 }
 
-pub fn price_text(book: Option<&Prices>, name: &str, unit: &str) -> String {
-    book.and_then(|book| {
-        book.divine_per_item(name)
-            .map(|value| book.label(value, unit))
-    })
-    .unwrap_or_else(|| "No price".into())
+pub fn price_text(book: Option<&Prices>, name: &str) -> String {
+    book.and_then(|book| book.divine_per_item(name).map(|value| book.label(value)))
+        .unwrap_or_else(|| "No price".into())
 }
 
 pub fn scan<'a>(
@@ -90,13 +87,10 @@ mod tests {
         let mut book = Prices::default();
         for (i, name) in names.iter().enumerate() {
             book.by_name.insert((*name).into(), i as f64 + 1.);
-            assert_eq!(
-                price_text(Some(&book), name, "div"),
-                format!("{} div", i + 1)
-            );
+            assert_eq!(price_text(Some(&book), name), format!("{} div", i + 1));
         }
-        assert_eq!(price_text(None, names[0], "div"), "No price");
-        assert_eq!(price_text(Some(&book), "Unknown", "div"), "No price");
+        assert_eq!(price_text(None, names[0]), "No price");
+        assert_eq!(price_text(Some(&book), "Unknown"), "No price");
     }
 
     #[test]
