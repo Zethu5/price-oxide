@@ -1921,6 +1921,24 @@ mod tests {
     }
 
     #[test]
+    fn recognizes_gatecrasher_in_ritual() {
+        let reader = Reader::load().unwrap();
+        let item =
+            image::load_from_memory(include_bytes!("../tests/fixtures/ritual-gatecrasher.png"))
+                .unwrap()
+                .into_rgb8();
+        let grid = Grid(0, 0, RITUAL_ROWS);
+        let bounds = grid.bounds();
+        let mut frame = RgbImage::new(bounds.w, bounds.h);
+        imageops::replace(&mut frame, &item, 0, 0);
+        let matches = reader.scan(&frame, grid);
+        assert_eq!(matches.len(), 1);
+        assert_eq!(matches[0].name, "Gatecrasher");
+        assert_eq!(matches[0].rect, grid.slot(0, 0, 2, 4));
+        assert!(!matches[0].ambiguous);
+    }
+
+    #[test]
     fn ritual_boots_do_not_get_prices_for_small_items() {
         let reader = Reader::load().unwrap();
         let boots =

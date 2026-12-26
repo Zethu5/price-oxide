@@ -16417,6 +16417,19 @@
       "maxStackSize": null
     },
     {
+      "id": "Gatecrasher",
+      "nameEn": "Gatecrasher",
+      "nameKo": "관문파괴자",
+      "kind": "unique",
+      "image": "images/gatecrasher.png",
+      "width": 2,
+      "height": 4,
+      "source": "https://poe2db.tw/Gatecrasher",
+      "imageSource": "https://cdn.poe2db.tw/image/Art/2DItems/Weapons/TwoHandWeapons/Crossbows/Uniques/ImpactCrossbow.webp",
+      "art": "2DItems/Weapons/TwoHandWeapons/Crossbows/Uniques/ImpactCrossbow",
+      "maxStackSize": null
+    },
+    {
       "id": "Grand_Spectrum_b843e3a1",
       "nameEn": "Grand Spectrum",
       "nameKo": "",
