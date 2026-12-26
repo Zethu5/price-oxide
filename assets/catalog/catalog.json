@@ -12582,6 +12582,19 @@
       "maxStackSize": null
     },
     {
+      "id": "Hinekoras_Sight_Ritual",
+      "nameEn": "Hinekora's Sight",
+      "nameKo": "히네코라의 통찰력",
+      "kind": "unique",
+      "image": "images/hinekoras-sight-ritual.png",
+      "width": 1,
+      "height": 1,
+      "source": "Ritual Favours capture",
+      "imageSource": "tests/fixtures/ritual-deferred-multi.png",
+      "art": "2DItems/Amulets/Uniques/HinekorasSight",
+      "maxStackSize": null
+    },
+    {
       "id": "Hinekoras_Sight",
       "nameEn": "Hinekora's Sight",
       "nameKo": "히네코라의 통찰력",

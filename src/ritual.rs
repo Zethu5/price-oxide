@@ -104,6 +104,7 @@ pub struct Reader {
     stash_corners: (Anchor, Anchor),
     item_socket: Anchor,
     item_corners: (Anchor, Anchor),
+    deferred_corners: (Anchor, Anchor),
     socket_refs: BTreeMap<(u32, u32), Vec<Reference>>,
     corpse_title: (Anchor, Anchor),
     war_spoils_title: (Anchor, Anchor),
@@ -275,6 +276,10 @@ impl Reader {
             item_corners: (
                 Anchor::load("ui/item-footprint-top-left.png")?,
                 Anchor::load("ui/item-footprint-bottom-right.png")?,
+            ),
+            deferred_corners: (
+                Anchor::load("ui/ritual-deferred-top-left.png")?,
+                Anchor::load("ui/ritual-deferred-bottom-right.png")?,
             ),
             socket_refs,
             corpse_title,
@@ -541,10 +546,10 @@ impl Reader {
         let uncontested: Vec<_> = footprints
             .iter()
             .copied()
-            .filter(|&item| {
+            .filter(|&(item, _)| {
                 !footprints
                     .iter()
-                    .any(|&other| item != other && item.overlaps(other))
+                    .any(|&(other, _)| item != other && item.overlaps(other))
             })
             .collect();
         let mut proposals = Vec::new();
@@ -561,7 +566,7 @@ impl Reader {
                     let rect = grid.slot(x, y, w, h);
                     if uncontested
                         .iter()
-                        .any(|&item| item != rect && item.overlaps(rect))
+                        .any(|&(item, _)| item != rect && item.overlaps(rect))
                     {
                         continue;
                     }
@@ -585,13 +590,15 @@ impl Reader {
                             RITUAL_ROWS => (0.71, 0.04),
                             _ => (0.50, 0.04),
                         }
+                    } else if uncontested.contains(&(rect, true)) {
+                        // Gray art makes variants harder to separate. Require a strong full-item match.
+                        (0.92, 0.035)
                     } else if rows == RITUAL_ROWS {
                         // Dim Ritual art can score below 0.75 and still have a clear match.
                         (0.65, 0.10)
                     } else {
                         (0.75, 0.10)
                     };
-                    // shortcut: Use the one-cell badge layout until larger captures are available.
                     let deferred = rows == RITUAL_ROWS
                         && (w, h) == (1, 1)
                         && self.has_deferred_badge(frame, rect);
@@ -627,7 +634,7 @@ impl Reader {
                     }
                     if let Some(item) = item
                         && (rows != INVENTORY_ROWS
-                            || footprints.contains(&rect)
+                            || footprints.contains(&(rect, false))
                             || !art_crosses_edge(frame, rect, bounds))
                     {
                         proposals.push(item);
@@ -638,8 +645,8 @@ impl Reader {
         proposals.sort_by(|a, b| b.score.total_cmp(&a.score));
         // Use the strongest full art match to resolve corners paired across adjacent items.
         for item in &proposals {
-            if footprints.contains(&item.rect) {
-                footprints.retain(|&rect| rect == item.rect || !rect.overlaps(item.rect));
+            if footprints.iter().any(|&(rect, _)| rect == item.rect) {
+                footprints.retain(|&(rect, _)| rect == item.rect || !rect.overlaps(item.rect));
             }
         }
         // shortcut: Greedy selection can miss overlapping matches. Port the partitioner if fixtures show this problem.
@@ -647,7 +654,7 @@ impl Reader {
         for item in proposals {
             if footprints
                 .iter()
-                .all(|&rect| rect == item.rect || !rect.overlaps(item.rect))
+                .all(|&(rect, _)| rect == item.rect || !rect.overlaps(item.rect))
                 && found.iter().all(|other| !item.rect.overlaps(other.rect))
             {
                 found.push(item);
@@ -662,7 +669,7 @@ impl Reader {
         grid: Grid,
         refs: &BTreeMap<(u32, u32), Vec<Reference>>,
         occupied: &[[bool; COLUMNS as usize]; STASH_ROWS as usize],
-    ) -> Vec<Rect> {
+    ) -> Vec<(Rect, bool)> {
         let mut corners = Vec::new();
         for y in 0..grid.2 {
             for x in 0..COLUMNS {
@@ -680,19 +687,22 @@ impl Reader {
                         )
                         .is_some()
                 };
-                let top = near(&self.item_corners.0, slot.x, slot.y);
-                let bottom = near(
-                    &self.item_corners.1,
-                    slot.x + slot.w - 20,
-                    slot.y + slot.h - 20,
-                );
-                if top || bottom {
-                    corners.push((x, y, top, bottom));
+                for (deferred, (top, bottom)) in
+                    [(false, &self.item_corners), (true, &self.deferred_corners)]
+                {
+                    if deferred && grid.2 != RITUAL_ROWS {
+                        continue;
+                    }
+                    let top = near(top, slot.x, slot.y);
+                    let bottom = near(bottom, slot.x + slot.w - 20, slot.y + slot.h - 20);
+                    if top || bottom {
+                        corners.push((x, y, top, bottom, deferred));
+                    }
                 }
             }
         }
         let mut footprints = Vec::new();
-        for &(x, y, _, _) in corners.iter().filter(|corner| corner.2) {
+        for &(x, y, _, _, deferred) in corners.iter().filter(|corner| corner.2) {
             for &(w, h) in refs.keys() {
                 if w * h == 1
                     || x + w > COLUMNS
@@ -703,8 +713,8 @@ impl Reader {
                 }
                 // Do not pair corners from separate items.
                 let (right, bottom) = (x + w - 1, y + h - 1);
-                if corners.contains(&(right, bottom, false, true))
-                    && corners.iter().all(|&(cx, cy, _, _)| {
+                if corners.contains(&(right, bottom, false, true, deferred))
+                    && corners.iter().all(|&(cx, cy, ..)| {
                         (cx, cy) == (x, y)
                             || (cx, cy) == (right, bottom)
                             || cx < x
@@ -713,7 +723,7 @@ impl Reader {
                             || cy > bottom
                     })
                 {
-                    footprints.push(grid.slot(x, y, w, h));
+                    footprints.push((grid.slot(x, y, w, h), deferred));
                 }
             }
         }
@@ -1863,6 +1873,30 @@ mod tests {
                 Some((rect, name))
             );
             assert_eq!(reader.reward_from_tooltip(&lines[..1], grid, pointer), None);
+        }
+    }
+
+    #[test]
+    fn recognizes_adjacent_deferred_and_green_ritual_rewards() {
+        let reader = Reader::load().unwrap();
+        let frame = image::load_from_memory(include_bytes!(
+            "../tests/fixtures/ritual-deferred-multi.png"
+        ))
+        .unwrap()
+        .into_rgb8();
+        for grid in [Grid(2, 3, RITUAL_ROWS), Grid(3, 4, RITUAL_ROWS)] {
+            let deferred = grid.slot(0, 0, 2, 3);
+            let matches = reader.scan(&frame, grid);
+            let mut top_left = matches.iter().filter(|m| m.rect.overlaps(deferred));
+            let palm = top_left.next().expect("Deferred Guiding Palm");
+            assert_eq!(palm.rect, deferred);
+            assert_eq!(palm.name, "Guiding Palm of the Eye");
+            assert!(!palm.ambiguous);
+            assert_eq!(reader.price_position(palm.name), PricePosition::BottomRight);
+            assert!(top_left.next().is_none());
+            assert!(matches.iter().any(|m| {
+                m.rect == grid.slot(0, 3, 1, 1) && m.name == "Hinekora's Sight" && !m.ambiguous
+            }));
         }
     }
 
