@@ -420,10 +420,8 @@ impl Prices {
                 (rate < 1. && divine <= 99. * rate).then(|| (divine / rate, unit))
             })
             .unwrap_or((divine, "div"));
-        if value > 0. && value < 0.01 {
-            return format!("{value:.2e} {unit}");
-        }
-        let text = format!("{value:.2}");
+        let decimals = if value.abs() >= 10. { 1 } else { 2 };
+        let text = format!("{value:.decimals$}");
         format!(
             "{} {unit}",
             text.trim_end_matches('0').trim_end_matches('.')
@@ -473,6 +471,23 @@ mod tests {
         assert_eq!(prices.label(4.2), "4.2 div");
         prices.chaos_per_div = Some(200.);
         assert_eq!(prices.label(4.2), "4.2 div");
+    }
+
+    #[test]
+    fn rounds_price_labels_based_on_the_integer_digits() {
+        let prices = Prices::default();
+        for (value, expected) in [
+            (0.004, "0 div"),
+            (0.009, "0.01 div"),
+            (3., "3 div"),
+            (3.2, "3.2 div"),
+            (3.456, "3.46 div"),
+            (9.999, "10 div"),
+            (10.04, "10 div"),
+            (12.36, "12.4 div"),
+        ] {
+            assert_eq!(prices.label(value), expected);
+        }
     }
 
     #[test]
