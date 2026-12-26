@@ -253,6 +253,13 @@ impl Reader {
                     refs.entry((w, h)).or_default().push(reference);
                 }
             }
+            // Ritual can show Kalandra's Touch mirrored.
+            if item.id == "Kalandras_Touch"
+                && let Some(reference) =
+                    Reference::new(id, &imageops::flip_horizontal(&art), w, h, 1., (0., 0.))
+            {
+                refs.entry((w, h)).or_default().push(reference);
+            }
             // The vendor can show larger 2-by-3 art to the right of center.
             if item.kind == "unique"
                 && (w, h) == (2, 3)
@@ -1917,6 +1924,32 @@ mod tests {
             assert_eq!(matches[0].rect, grid.slot(0, 0, 1, 1));
             assert_eq!(matches[0].name, "Omen of Sinistral Annulment");
             assert!(!matches[0].ambiguous);
+        }
+    }
+
+    #[test]
+    fn recognizes_mirrored_kalandras_touch_in_ritual() {
+        let reader = Reader::load().unwrap();
+        let crop = image::load_from_memory(include_bytes!(
+            "../tests/fixtures/ritual-kalandras-touch.png"
+        ))
+        .unwrap()
+        .into_rgb8();
+        let mut frame = RgbImage::new(846, 708);
+        imageops::replace(&mut frame, &crop, 0, 0);
+        for grid in [Grid(2, 2, RITUAL_ROWS), Grid(3, 3, RITUAL_ROWS)] {
+            let matches = reader.scan(&frame, grid);
+            for (name, rect) in [
+                ("Kalandra's Touch", grid.slot(0, 0, 1, 1)),
+                ("Silverthorne", grid.slot(1, 0, 2, 2)),
+            ] {
+                assert!(
+                    matches
+                        .iter()
+                        .any(|m| { m.rect == rect && m.name == name && !m.ambiguous }),
+                    "Expected {name} at {rect:?}"
+                );
+            }
         }
     }
 
