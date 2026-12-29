@@ -1282,7 +1282,21 @@ mod tests {
     }
 
     #[test]
-    fn multi_cell_uniques_do_not_get_duplicate_prices() {
+    fn multi_cell_uniques_do_not_get_duplicate_inventory_prices() {
+        check_multi_cell_unique_prices(INVENTORY_ROWS);
+    }
+
+    #[test]
+    fn multi_cell_uniques_do_not_get_duplicate_ritual_prices() {
+        check_multi_cell_unique_prices(RITUAL_ROWS);
+    }
+
+    #[test]
+    fn multi_cell_uniques_do_not_get_duplicate_stash_prices() {
+        check_multi_cell_unique_prices(STASH_ROWS);
+    }
+
+    fn check_multi_cell_unique_prices(rows: u32) {
         let reader = Reader::test_fixture();
         let top = assets::image("ui/item-footprint-top-left.png")
             .unwrap()
@@ -1290,53 +1304,51 @@ mod tests {
         let bottom = assets::image("ui/item-footprint-bottom-right.png")
             .unwrap()
             .into_rgba8();
-        for rows in [INVENTORY_ROWS, RITUAL_ROWS, STASH_ROWS] {
-            let grid = Grid(0, 0, rows);
-            let bounds = grid.bounds();
-            for item in reader
-                .items
-                .iter()
-                .filter(|item| item.kind == "unique" && item.width * item.height > 1)
-            {
-                let rect = grid.slot(1, 1, item.width, item.height);
-                let icon = assets::image(&format!("catalog/{}", item.image))
-                    .unwrap()
-                    .into_rgba8();
-                let scale = (f64::from(rect.w) / f64::from(icon.width()))
-                    .min(f64::from(rect.h) / f64::from(icon.height()));
-                let icon = imageops::resize(
-                    &icon,
-                    (f64::from(icon.width()) * scale).round() as u32,
-                    (f64::from(icon.height()) * scale).round() as u32,
-                    imageops::FilterType::Triangle,
-                );
-                let mut slot = RgbaImage::from_pixel(rect.w, rect.h, image::Rgba([5, 5, 25, 255]));
-                imageops::overlay(
-                    &mut slot,
-                    &icon,
-                    ((rect.w - icon.width()) / 2).into(),
-                    ((rect.h - icon.height()) / 2).into(),
-                );
-                for marked in [false, true] {
-                    if marked {
-                        imageops::replace(&mut slot, &top, 0, 0);
-                        imageops::replace(
-                            &mut slot,
-                            &bottom,
-                            (rect.w - bottom.width()).into(),
-                            (rect.h - bottom.height()).into(),
-                        );
-                    }
-                    let mut frame = RgbImage::new(bounds.w, bounds.h);
-                    let crop = image::DynamicImage::ImageRgba8(slot.clone()).into_rgb8();
-                    imageops::replace(&mut frame, &crop, rect.x.into(), rect.y.into());
-                    let matches = reader.scan(&frame, grid);
-                    assert!(
-                        matches.len() <= 1 && (!marked || matches.iter().all(|m| m.rect == rect)),
-                        "{}: {rows} rows, marked={marked}",
-                        item.name_en
+        let grid = Grid(0, 0, rows);
+        let bounds = grid.bounds();
+        for item in reader
+            .items
+            .iter()
+            .filter(|item| item.kind == "unique" && item.width * item.height > 1)
+        {
+            let rect = grid.slot(1, 1, item.width, item.height);
+            let icon = assets::image(&format!("catalog/{}", item.image))
+                .unwrap()
+                .into_rgba8();
+            let scale = (f64::from(rect.w) / f64::from(icon.width()))
+                .min(f64::from(rect.h) / f64::from(icon.height()));
+            let icon = imageops::resize(
+                &icon,
+                (f64::from(icon.width()) * scale).round() as u32,
+                (f64::from(icon.height()) * scale).round() as u32,
+                imageops::FilterType::Triangle,
+            );
+            let mut slot = RgbaImage::from_pixel(rect.w, rect.h, image::Rgba([5, 5, 25, 255]));
+            imageops::overlay(
+                &mut slot,
+                &icon,
+                ((rect.w - icon.width()) / 2).into(),
+                ((rect.h - icon.height()) / 2).into(),
+            );
+            for marked in [false, true] {
+                if marked {
+                    imageops::replace(&mut slot, &top, 0, 0);
+                    imageops::replace(
+                        &mut slot,
+                        &bottom,
+                        (rect.w - bottom.width()).into(),
+                        (rect.h - bottom.height()).into(),
                     );
                 }
+                let mut frame = RgbImage::new(bounds.w, bounds.h);
+                let crop = image::DynamicImage::ImageRgba8(slot.clone()).into_rgb8();
+                imageops::replace(&mut frame, &crop, rect.x.into(), rect.y.into());
+                let matches = reader.scan(&frame, grid);
+                assert!(
+                    matches.len() <= 1 && (!marked || matches.iter().all(|m| m.rect == rect)),
+                    "{}: {rows} rows, marked={marked}",
+                    item.name_en
+                );
             }
         }
     }
