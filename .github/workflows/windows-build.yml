@@ -73,8 +73,13 @@ jobs:
         env:
           PRICE_OXIDE_RELEASE_TAG: ${{ github.repository == 'Zethu5/price-oxide' && steps.version.outputs.tag || '' }}
         run: |
-          cargo fetch --locked --offline --target x86_64-pc-windows-msvc 2>$null
-          if ($LASTEXITCODE -eq 0) { $env:CARGO_NET_OFFLINE = 'true' }
+          cargo metadata --locked --offline --filter-platform x86_64-pc-windows-msvc --features desktop-launcher --format-version 1 > $null
+          if ($LASTEXITCODE -eq 0) {
+            $env:CARGO_NET_OFFLINE = 'true'
+            Write-Output 'Build with cached dependencies.'
+          } else {
+            Write-Output 'The dependency cache is incomplete. Build with network access.'
+          }
           cargo build --release --locked --features desktop-launcher
           exit $LASTEXITCODE
 
