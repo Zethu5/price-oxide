@@ -540,7 +540,7 @@ mod tests {
     #[test]
     fn reads_delirium_art_in_the_essence_tab() {
         let reader = Reader::load().unwrap();
-        let art = ritual::Reader::load().unwrap();
+        let art = ritual::Reader::test_fixture();
         let tab = reader
             .tabs
             .iter()
@@ -558,14 +558,14 @@ mod tests {
         let crop = imageops::crop_imm(&screenshot, 12, 12, 64, 64).to_image();
         let mut frame = RgbImage::new(2560, 1440);
         imageops::replace(&mut frame, &crop, 379, 762);
-        let reading = open.scan(&frame, &art).unwrap();
+        let reading = open.scan(&frame, art).unwrap();
         assert_eq!(reading.items[0].1, "Essence of Delirium");
     }
 
     #[test]
     fn reads_dark_icons_in_orbs_and_abyss_tabs() {
         let reader = Reader::load().unwrap();
-        let art = ritual::Reader::load().unwrap();
+        let art = ritual::Reader::test_fixture();
         for (kind, screenshot, x, y, names) in [
             (
                 "Orbs",
@@ -594,7 +594,7 @@ mod tests {
             let crop = image::load_from_memory(screenshot).unwrap().into_rgb8();
             let mut frame = RgbImage::new(2560, 1440);
             imageops::replace(&mut frame, &crop, x, y);
-            let reading = open.scan(&frame, &art).expect(kind);
+            let reading = open.scan(&frame, art).expect(kind);
             assert_eq!(
                 reading.items.iter().map(|item| item.1).collect::<Vec<_>>(),
                 names
@@ -605,14 +605,14 @@ mod tests {
     #[test]
     fn reads_tablets_in_the_paged_stash_grid() {
         let reader = Reader::load().unwrap();
-        let art = ritual::Reader::load().unwrap();
+        let art = ritual::Reader::test_fixture();
         let crop =
             image::load_from_memory(include_bytes!("../tests/fixtures/stash-tablet-grid.png"))
                 .unwrap()
                 .into_rgb8();
         let mut frame = RgbImage::new(2560, 1440);
         imageops::replace(&mut frame, &crop, 19, 24);
-        let reading = reader.scan_tablets(&frame, &art).expect("Tablet grid");
+        let reading = reader.scan_tablets(&frame, art).expect("Tablet grid");
         assert_eq!(
             reading
                 .items
@@ -625,21 +625,21 @@ mod tests {
             ]
         );
         imageops::replace(&mut frame, &RgbImage::new(40, 40), 845, 842);
-        assert!(reader.scan_tablets(&frame, &art).is_none());
+        assert!(reader.scan_tablets(&frame, art).is_none());
     }
 
     #[cfg(windows)]
     #[test]
     fn reads_uncut_gems_by_level_and_skips_cut_gems() {
         let reader = Reader::load().unwrap();
-        let art = ritual::Reader::load().unwrap();
+        let art = ritual::Reader::test_fixture();
         let mut frame = RgbImage::new(2560, 1440);
-        assert!(reader.scan_gems(&frame, &art).is_none());
+        assert!(reader.scan_gems(&frame, art).is_none());
         let crop = image::load_from_memory(include_bytes!("../tests/fixtures/stash-gems.png"))
             .unwrap()
             .into_rgb8();
         imageops::replace(&mut frame, &crop, 0, 165);
-        let reading = reader.scan_gems(&frame, &art).expect("Gem Stash tab");
+        let reading = reader.scan_gems(&frame, art).expect("Gem Stash tab");
         let mut items = reading.items;
         items.sort_unstable_by_key(|(rect, _)| (rect.y, rect.x));
         assert_eq!(
@@ -665,7 +665,7 @@ mod tests {
     #[test]
     fn reads_the_carved_currency_tab() {
         let reader = Reader::load().unwrap();
-        let art = ritual::Reader::load().unwrap();
+        let art = ritual::Reader::test_fixture();
         let crop = assets::image("ui/stash-orbs-carved.png")
             .unwrap()
             .into_rgb8();
@@ -675,7 +675,7 @@ mod tests {
         imageops::replace(&mut frame, &RgbImage::new(70, 70), 49, 295);
         let open = reader.locate(&frame).expect("Carved Currency tab");
         assert_eq!(open.kind(), "Orbs");
-        let items = open.scan(&frame, &art).unwrap().items;
+        let items = open.scan(&frame, art).unwrap().items;
         for name in ["Armourer's Scrap", "Artificer's Shard", "Exalted Orb"] {
             assert!(items.iter().any(|item| item.1 == name), "Missing {name}");
         }
@@ -687,7 +687,7 @@ mod tests {
     #[test]
     fn reads_filled_slots_in_orbs_guide() {
         let reader = Reader::load().unwrap();
-        let art = ritual::Reader::load().unwrap();
+        let art = ritual::Reader::test_fixture();
         let guide = image::load_from_memory(include_bytes!("../tests/fixtures/stash.png"))
             .unwrap()
             .into_rgb8();
@@ -697,7 +697,7 @@ mod tests {
         imageops::replace(&mut frame, &guide, 56, 118);
         let open = reader.locate(&frame).expect("Orbs tab");
         assert_eq!(open.kind(), "Orbs");
-        let items = open.scan(&frame, &art).unwrap().items;
+        let items = open.scan(&frame, art).unwrap().items;
         for name in [
             "Orb of Transmutation",
             "Perfect Exalted Orb",
@@ -716,7 +716,7 @@ mod tests {
                 frame[(x, y)] = image::Rgb([0; 3]);
             }
         }
-        let items = open.scan(&frame, &art).unwrap().items;
+        let items = open.scan(&frame, art).unwrap().items;
         assert!(!items.iter().any(|i| i.1 == "Orb of Transmutation"));
     }
 }

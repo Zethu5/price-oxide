@@ -62,26 +62,20 @@ jobs:
         if: steps.version.outputs.published != 'true'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
-      - name: Test the update helper
-        if: steps.version.outputs.published != 'true'
-        shell: pwsh
-        run: powershell.exe -NoProfile -NonInteractive -File tests/update-helper.ps1
-
-      - name: Build the desktop executable
+      - name: Test the update helper and build the desktop executable
         if: steps.version.outputs.published != 'true'
         shell: pwsh
         env:
           PRICE_OXIDE_RELEASE_TAG: ${{ github.repository == 'Zethu5/price-oxide' && steps.version.outputs.tag || '' }}
         run: |
-          cargo metadata --locked --offline --filter-platform x86_64-pc-windows-msvc --features desktop-launcher --format-version 1 > $null
-          if ($LASTEXITCODE -eq 0) {
-            $env:CARGO_NET_OFFLINE = 'true'
-            Write-Output 'Build with cached dependencies.'
-          } else {
-            Write-Output 'The dependency cache is incomplete. Build with network access.'
+          $test = Start-Job -WorkingDirectory $PWD.Path -ScriptBlock {
+            powershell.exe -NoProfile -NonInteractive -File tests/update-helper.ps1
+            if ($LASTEXITCODE -ne 0) { throw 'The update helper tests failed.' }
           }
           cargo build --release --locked --features desktop-launcher
-          exit $LASTEXITCODE
+          $buildExit = $LASTEXITCODE
+          $test | Receive-Job -Wait -AutoRemoveJob -ErrorAction Stop
+          exit $buildExit
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.version.outputs.published != 'true'

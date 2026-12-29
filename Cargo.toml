@@ -22,6 +22,9 @@ ureq = { version = "3", features = ["json"] }
 [build-dependencies]
 cc = "1"
 
+[profile.test.package.price-oxide]
+opt-level = 1
+
 [target.'cfg(windows)'.dependencies]
 eframe = { version = "0.34", default-features = false, features = ["default_fonts", "glow", "accesskit"] }
 scraper = { version = "0.25", default-features = false }

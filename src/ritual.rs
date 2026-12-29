@@ -118,6 +118,12 @@ pub struct Reader {
 }
 
 impl Reader {
+    #[cfg(test)]
+    pub(crate) fn test_fixture() -> &'static Self {
+        static READER: std::sync::OnceLock<Reader> = std::sync::OnceLock::new();
+        READER.get_or_init(|| Self::load().unwrap())
+    }
+
     #[cfg(windows)]
     pub fn essence_names(&self) -> impl Iterator<Item = &str> {
         self.items
@@ -1100,7 +1106,7 @@ mod tests {
 
     #[test]
     fn checks_currency_catalog_art() {
-        let reader = Reader::load().unwrap();
+        let reader = Reader::test_fixture();
         let grid = Grid(0, 0, INVENTORY_ROWS);
         let mut failures = Vec::new();
         let mut counts = [0; 3];
@@ -1162,7 +1168,7 @@ mod tests {
 
     #[test]
     fn recognizes_all_catalogued_tablets_in_stash_cells() {
-        let reader = Reader::load().unwrap();
+        let reader = Reader::test_fixture();
         let stash =
             image::load_from_memory(include_bytes!("../tests/fixtures/stash-tablet-grid.png"))
                 .unwrap()
@@ -1209,7 +1215,7 @@ mod tests {
 
     #[test]
     fn detects_the_corpse_at_its_live_screen_position() {
-        let reader = Reader::load().unwrap();
+        let reader = Reader::test_fixture();
         let panel = image::load_from_memory(include_bytes!("../tests/fixtures/corpse-live.png"))
             .unwrap()
             .into_rgb8();
@@ -1224,7 +1230,7 @@ mod tests {
 
     #[test]
     fn detects_and_reads_the_corpse() {
-        let reader = Reader::load().unwrap();
+        let reader = Reader::test_fixture();
         let frame = image::load_from_memory(include_bytes!("../tests/fixtures/corpse.png"))
             .unwrap()
             .into_rgb8();
@@ -1277,7 +1283,7 @@ mod tests {
 
     #[test]
     fn multi_cell_uniques_do_not_get_duplicate_prices() {
-        let reader = Reader::load().unwrap();
+        let reader = Reader::test_fixture();
         let top = assets::image("ui/item-footprint-top-left.png")
             .unwrap()
             .into_rgba8();
@@ -1337,7 +1343,7 @@ mod tests {
 
     #[test]
     fn sword_capture_has_no_duplicate_prices() {
-        let reader = Reader::load().unwrap();
+        let reader = Reader::test_fixture();
         let sword =
             image::load_from_memory(include_bytes!("../tests/fixtures/inventory-sword.png"))
                 .unwrap()
@@ -1373,7 +1379,7 @@ mod tests {
 
     #[test]
     fn inventory_does_not_price_part_of_an_item() {
-        let reader = Reader::load().unwrap();
+        let reader = Reader::test_fixture();
         let mut frame = image::load_from_memory(include_bytes!(
             "../tests/fixtures/inventory-partial-item.png"
         ))
@@ -1416,7 +1422,7 @@ mod tests {
 
     #[test]
     fn reads_inventory_currency() {
-        let reader = Reader::load().unwrap();
+        let reader = Reader::test_fixture();
         let frame =
             image::load_from_memory(include_bytes!("../tests/fixtures/inventory-currency.png"))
                 .unwrap()
@@ -1472,7 +1478,7 @@ mod tests {
 
     #[test]
     fn reads_forgemark_and_bloodmark_currency() {
-        let reader = Reader::load().unwrap();
+        let reader = Reader::test_fixture();
         let grid = Grid(0, 0, INVENTORY_ROWS);
         let bounds = grid.bounds();
         let mut frame = RgbImage::new(bounds.w, bounds.h);
@@ -1527,7 +1533,7 @@ mod tests {
 
     #[test]
     fn reads_diluted_liquid_greed_in_inventory() {
-        let reader = Reader::load().unwrap();
+        let reader = Reader::test_fixture();
         let inventory = image::load_from_memory(include_bytes!(
             "../tests/fixtures/inventory-liquid-greed.png"
         ))
@@ -1546,7 +1552,7 @@ mod tests {
 
     #[test]
     fn detects_and_reads_the_inventory_grid() {
-        let reader = Reader::load().unwrap();
+        let reader = Reader::test_fixture();
         let fixture = image::load_from_memory(include_bytes!("../tests/fixtures/inventory.png"))
             .unwrap()
             .into_rgb8();
@@ -1585,7 +1591,7 @@ mod tests {
 
     #[test]
     fn detects_a_socketed_unique_in_the_inventory() {
-        let reader = Reader::load().unwrap();
+        let reader = Reader::test_fixture();
         let inventory = image::load_from_memory(include_bytes!(
             "../tests/fixtures/inventory-socketed-unique.png"
         ))
@@ -1630,7 +1636,7 @@ mod tests {
     }
 
     fn assert_grid_item(bytes: &[u8], name: &str, w: u32, h: u32) {
-        let reader = Reader::load().unwrap();
+        let reader = Reader::test_fixture();
         let art = image::load_from_memory(bytes).unwrap().into_rgb8();
         for rows in [STASH_ROWS, INVENTORY_ROWS] {
             let grid = Grid(0, 0, rows);
@@ -1650,7 +1656,7 @@ mod tests {
 
     #[test]
     fn detects_uniques_in_a_regular_stash_tab() {
-        let reader = Reader::load().unwrap();
+        let reader = Reader::test_fixture();
         let stash = image::load_from_memory(include_bytes!("../tests/fixtures/stash-uniques.png"))
             .unwrap()
             .into_rgb8();
@@ -1688,7 +1694,7 @@ mod tests {
 
     #[test]
     fn ritual_matches_rise_of_the_phoenix() {
-        let reader = Reader::load().unwrap();
+        let reader = Reader::test_fixture();
         let crop =
             image::load_from_memory(include_bytes!("../tests/fixtures/ritual-fire-shield.png"))
                 .unwrap()
@@ -1707,7 +1713,7 @@ mod tests {
 
     #[test]
     fn ritual_matches_gloves_and_ring_with_conflicting_corners() {
-        let reader = Reader::load().unwrap();
+        let reader = Reader::test_fixture();
         let crop = image::load_from_memory(include_bytes!(
             "../tests/fixtures/ritual-demon-stitcher.png"
         ))
@@ -1732,7 +1738,7 @@ mod tests {
 
     #[test]
     fn detects_and_reads_war_spoils() {
-        let reader = Reader::load().unwrap();
+        let reader = Reader::test_fixture();
         let panel = image::load_from_memory(include_bytes!("../tests/fixtures/war-spoils.png"))
             .unwrap()
             .into_rgb8();
@@ -1771,7 +1777,7 @@ mod tests {
 
     #[test]
     fn detects_and_reads_the_unique_vendor() {
-        let reader = Reader::load().unwrap();
+        let reader = Reader::test_fixture();
         let vendor = image::load_from_memory(include_bytes!("../tests/fixtures/unique-vendor.png"))
             .unwrap()
             .into_rgb8();
@@ -1822,7 +1828,7 @@ mod tests {
         let Ok(ocr) = crate::ocr::Ocr::english() else {
             return;
         };
-        let reader = Reader::load().unwrap();
+        let reader = Reader::test_fixture();
         let frame = image::load_from_memory(include_bytes!(
             "../tests/fixtures/ritual-deferred-tooltip.png"
         ))
@@ -1850,7 +1856,7 @@ mod tests {
     #[test]
     fn ritual_tooltip_identifies_other_reward_sizes() {
         use crate::ocr::Line;
-        let reader = Reader::load().unwrap();
+        let reader = Reader::test_fixture();
         let grid = Grid(200, 350, RITUAL_ROWS);
         for (name, w, h) in [("Divine Orb", 1, 1), ("Atziri's Acuity", 2, 2)] {
             let rect = grid.slot(1, 1, w, h);
@@ -1885,7 +1891,7 @@ mod tests {
 
     #[test]
     fn recognizes_adjacent_deferred_and_green_ritual_rewards() {
-        let reader = Reader::load().unwrap();
+        let reader = Reader::test_fixture();
         let frame = image::load_from_memory(include_bytes!(
             "../tests/fixtures/ritual-deferred-multi.png"
         ))
@@ -1909,7 +1915,7 @@ mod tests {
 
     #[test]
     fn recognizes_deferred_ritual_reward() {
-        let reader = Reader::load().unwrap();
+        let reader = Reader::test_fixture();
         let reward =
             image::load_from_memory(include_bytes!("../tests/fixtures/ritual-deferred.png"))
                 .unwrap()
@@ -1929,7 +1935,7 @@ mod tests {
 
     #[test]
     fn recognizes_mirrored_kalandras_touch_in_ritual() {
-        let reader = Reader::load().unwrap();
+        let reader = Reader::test_fixture();
         let crop = image::load_from_memory(include_bytes!(
             "../tests/fixtures/ritual-kalandras-touch.png"
         ))
@@ -1955,7 +1961,7 @@ mod tests {
 
     #[test]
     fn recognizes_gatecrasher_in_ritual() {
-        let reader = Reader::load().unwrap();
+        let reader = Reader::test_fixture();
         let item =
             image::load_from_memory(include_bytes!("../tests/fixtures/ritual-gatecrasher.png"))
                 .unwrap()
@@ -1973,7 +1979,7 @@ mod tests {
 
     #[test]
     fn ritual_boots_do_not_get_prices_for_small_items() {
-        let reader = Reader::load().unwrap();
+        let reader = Reader::test_fixture();
         let boots =
             image::load_from_memory(include_bytes!("../tests/fixtures/ritual-torchoak-step.png"))
                 .unwrap()
@@ -1990,7 +1996,7 @@ mod tests {
 
     #[test]
     fn detects_and_reads_the_ritual_guide_frame() {
-        let reader = Reader::load().unwrap();
+        let reader = Reader::test_fixture();
         let guide = image::load_from_memory(include_bytes!("../tests/fixtures/ritual.png"))
             .unwrap()
             .into_rgb8();
