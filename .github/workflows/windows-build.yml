@@ -68,7 +68,9 @@ jobs:
         env:
           PRICE_OXIDE_RELEASE_TAG: ${{ github.repository == 'Zethu5/price-oxide' && steps.version.outputs.tag || '' }}
         run: |
-          $test = Start-Process powershell.exe '-NoProfile -NonInteractive -File tests/update-helper.ps1' -NoNewWindow -PassThru
+          $start = [Diagnostics.ProcessStartInfo]::new('powershell.exe', '-NoProfile -NonInteractive -File tests/update-helper.ps1')
+          $start.UseShellExecute = $false
+          $test = [Diagnostics.Process]::Start($start)
           cargo build --release --locked --features desktop-launcher
           $buildExit = $LASTEXITCODE
           $test.WaitForExit()
